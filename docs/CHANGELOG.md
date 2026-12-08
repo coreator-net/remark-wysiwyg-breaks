@@ -43,6 +43,16 @@ Verified end to end in arthub-frontend (the real `renderMarkdown`, including `re
 
 **Fix:** Blockquote lines and list items now get the trailing-space hard break too (ignored at the end of a block, so nothing changes there; code-block placeholders are excluded). When the line directly below leaves a blockquote, a list (unindented, not a list item), a table (no pipe), or is a setext underline below a paragraph, a bare paragraph break is inserted first. A paragraph break adds no height, so the gap stays one line, as in the editor. A lone `-` underline is escaped to `\-` so it does not turn into an empty list item.
 
+#### User text wrapped in `---` at the start vanished as "frontmatter"
+
+**Problem:** Downstream `remark-frontmatter` hides any leading `---` … `---` (or `+++` … `+++`) block. A bio or comment that opens with `---\nChapter title\n---` disappeared from the preview, while the editor shows it and counts its characters.
+
+**Root cause:** Frontmatter was recognised by its fences alone — by this package (`/^---\n…\n---\n/`) and by `remark-frontmatter`. Nothing checked whether the inside was actually settings.
+
+**Fix:** Frontmatter parsing is kept, but a block only counts when it is strict frontmatter: its first non-blank, non-comment line is a setting, and every line is a setting, a `#` comment, an indented continuation or (YAML) a `- item`. Settings are YAML `key: value` / `key:` or TOML `key = value` / `[table]`, with ASCII-identifier keys, so prose (`標題文字`, `Hello, world`, `標題: 文字`) never qualifies. Any other leading `---` / `+++` is processed as content and prefixed with a blank line, which renders as nothing but stops `remark-frontmatter` (it only looks at the very first line) from hiding it. TOML (`+++`) blocks are now recognised as well, and a frontmatter block that ends the document no longer gets a `<br>` glued to its closing fence.
+
+Checked against the 53 generated Nuxt Content files in artia (which call this with `preserveFrontmatter: true`): all still recognised as frontmatter.
+
 **Note:** Existing content changes layout. Wherever a heading, blockquote, list, table, rule or code block sits one empty line away from its neighbour, the preview now shows one more line; multi-line blockquotes and list items now break where the source breaks. This is why the release is a minor version.
 
 ### Tests

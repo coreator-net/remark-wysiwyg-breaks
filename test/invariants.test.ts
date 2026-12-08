@@ -145,6 +145,14 @@ const corpus: Record<string, string> = {
   '緊鄰：巢狀清單回上層': '- a\n  - b\n- c',
   '緊鄰：引用惰性後空兩行': '> q\nlazy\n\n\nAfter',
 
+  // frontmatter（1.1.0：只認嚴格的設定區塊）
+  'frontmatter：YAML': '---\ntitle: x\n---\n\n\n正文',
+  'frontmatter：TOML': '+++\na = 1\n+++\n\n\n正文',
+  'frontmatter：只有設定': '---\ntitle: x\n---',
+  '非 frontmatter：一般文字': '---\n標題文字\n---\n\n\n正文',
+  '非 frontmatter：空區塊': '---\n---\n正文',
+  '非 frontmatter：TOML 圍欄': '+++\n文字\n+++\n正文',
+
   // 非 ASCII
   '中文內容': '第一行\n\n\n第二行',
   '全形空白開頭': '　　縮排\n\n\nAfter',

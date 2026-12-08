@@ -10,10 +10,57 @@ import type { Plugin } from 'unified'
 
 export interface RemarkWysiwygBreaksOptions {
   /**
-   * Whether to preserve frontmatter without processing
+   * Whether to preserve frontmatter without processing.
+   *
+   * Only a strict frontmatter block counts (see {@link isStrictFrontmatter}):
+   * a leading `---` / `+++` block whose lines all look like YAML / TOML
+   * settings. Anything else — e.g. user text wrapped in `---` — is treated as
+   * ordinary content and shielded from downstream frontmatter parsers.
    * @default true
    */
   preserveFrontmatter?: boolean
+}
+
+/** A leading `---` (YAML) or `+++` (TOML) block, closed by the same fence. */
+const FRONTMATTER_RE = /^(---|\+\+\+)[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*(?:\r?\n|$)/
+
+/** A body that starts with a fence line a frontmatter parser would pick up. */
+const LEADING_FENCE_RE = /^(---|\+\+\+)[ \t]*(?:\n|$)/
+
+/**
+ * Check whether the inside of a leading fenced block is real frontmatter.
+ *
+ * remark-frontmatter hides *any* leading `---` … `---` block. For user-written
+ * content that silently swallows text: `---\nChapter title\n---` vanishes from
+ * the preview while the editor shows it. So a block only counts when:
+ *
+ * - its first non-blank, non-comment line is a setting (YAML `key: value` /
+ *   `key:`; TOML `key = value` or `[table]`) — a block of only comments or
+ *   nothing at all does not count;
+ * - every other non-blank line is a setting, a comment (`#`), an indented
+ *   continuation, or (YAML) a `- item` list entry.
+ *
+ * Keys are ASCII identifiers (`title`, `og:image` is not, `og_image` is), so
+ * prose such as `標題：文字` or `Hello, world` never qualifies.
+ */
+function isStrictFrontmatter(fence: string, inner: string): boolean {
+  const lines = inner.split(/\r?\n/).filter(l => l.trim() !== '')
+  if (lines.length === 0) return false
+
+  const comment = /^\s*#/
+  const indented = /^[ \t]+\S/
+  const setting =
+    fence === '---'
+      ? /^[A-Za-z_][\w.-]*[ \t]*:(?:[ \t]|$)/
+      : /^(?:[A-Za-z_][\w.-]*[ \t]*=[ \t]*\S|\[\[?[A-Za-z_][\w.-]*\]\]?[ \t]*$)/
+  const listItem = fence === '---' ? /^-[ \t]+\S/ : /(?!)/
+
+  // Comments may come first (generated files often open with a banner)
+  const first = lines.find(l => !comment.test(l))
+  if (first === undefined || !setting.test(first)) return false
+  return lines.every(
+    l => setting.test(l) || comment.test(l) || indented.test(l) || listItem.test(l)
+  )
 }
 
 /**
@@ -226,10 +273,13 @@ export function preprocessMarkdown(
   let body = content
 
   if (preserveFrontmatter) {
-    const frontmatterMatch = content.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/)
-    if (frontmatterMatch) {
+    const frontmatterMatch = content.match(FRONTMATTER_RE)
+    if (frontmatterMatch && isStrictFrontmatter(frontmatterMatch[1], frontmatterMatch[2])) {
       frontmatter = frontmatterMatch[0]
       body = content.slice(frontmatter.length)
+      // Nothing after the frontmatter: there is no content to process, and an
+      // empty body would otherwise become a <br> glued to the closing fence.
+      if (body === '') return frontmatter
     }
   }
 
@@ -381,6 +431,11 @@ export function preprocessMarkdown(
   body = body.replace(/<<<CODEBLOCK_(\d+)>>>/g, (_: string, index: string) => {
     return codeBlocks[parseInt(index)]
   })
+
+  // A leading `---` / `+++` that is not (strict) frontmatter is content. Shield
+  // it from a downstream frontmatter parser (remark-frontmatter only looks at
+  // the very first line) with a leading blank line, which renders as nothing.
+  if (!frontmatter && LEADING_FENCE_RE.test(body)) body = '\n' + body
 
   return frontmatter + body
 }

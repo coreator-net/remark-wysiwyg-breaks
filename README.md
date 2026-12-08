@@ -59,7 +59,18 @@ const processed = preprocessMarkdown(markdown)
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `preserveFrontmatter` | `boolean` | `true` | Whether to preserve YAML frontmatter without processing |
+| `preserveFrontmatter` | `boolean` | `true` | Whether to preserve YAML / TOML frontmatter without processing (strict detection, see below) |
+
+### Frontmatter detection
+
+Only a strict frontmatter block is preserved: a leading `---` (YAML) or `+++`
+(TOML) block whose first non-blank, non-comment line is a setting, and whose
+every line is a setting (`key: value`, `key = value`, `[table]` — ASCII keys),
+a `#` comment, an indented continuation or a YAML `- item`.
+
+Any other leading `---` / `+++` block — e.g. user text such as
+`---\nChapter title\n---` — is processed as ordinary content, and a blank line
+is put in front of it so a downstream `remark-frontmatter` does not hide it.
 
 ```ts
 unified()

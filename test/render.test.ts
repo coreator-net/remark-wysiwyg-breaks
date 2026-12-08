@@ -281,3 +281,71 @@ describe('緊鄰的下一行在預覽中也獨立成行', () => {
     expect(preprocessMarkdown('---\ntitle: x\n---\n正文')).toBe('---\ntitle: x\n---\n正文  ')
   })
 })
+
+/**
+ * 嚴格的 frontmatter 判斷（1.1.0）。
+ *
+ * remark-frontmatter 會把開頭任何 `---` … `---` 區塊藏起來。使用者在簡介、留言
+ * 開頭打一段 `---` 包起來的字，整段就從預覽消失，編輯器卻照樣顯示。所以只有每一行
+ * 都像設定（YAML `key: value`、TOML `key = value`）的區塊才算 frontmatter；其餘當內文，
+ * 並在前面補一個空行，讓 remark-frontmatter 認不出來。
+ *
+ * islas-shared 的 renderMarkdown 有掛 remark-frontmatter，這組用同樣的管線。
+ */
+describe('frontmatter 只認嚴格的設定區塊', async () => {
+  const remarkFrontmatter = (await import('remark-frontmatter')).default
+  const withFm = unified()
+    .use(remarkParse)
+    .use(remarkGfm)
+    .use(remarkFrontmatter, ['yaml', 'toml'])
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(rehypeRaw)
+    .use(rehypeStringify, { allowDangerousHtml: true })
+  const renderFm = async (src: string) => String(await withFm.process(preprocessMarkdown(src)))
+
+  describe('是 frontmatter：藏起來', () => {
+    const cases: Record<string, string> = {
+      'YAML': '---\ntitle: x\n---\n正文',
+      'YAML 多種寫法': '---\ntitle: x\ntags:\n  - a\n- b\n# 註解\nempty:\n---\n正文',
+      'TOML': '+++\na = 1\n[section]\nb = "x"\n+++\n正文',
+      'CRLF': '---\r\ntitle: x\r\n---\r\n正文',
+      // 後端產生的檔案（artia 的 Nuxt Content）以註解橫幅開頭
+      '註解開頭': '---\n# ====== 系統欄位 ======\n_path: /a/b # 說明\n_draft: false\n\n# ====== 標準 ======\ntitle: "x"\n---\n正文',
+    }
+    for (const [name, src] of Object.entries(cases)) {
+      it(name, async () => {
+        expect(await renderFm(src)).toBe('<p>正文</p>')
+      })
+    }
+
+    it('只有 frontmatter、沒有內文', async () => {
+      expect(preprocessMarkdown('---\ntitle: x\n---')).toBe('---\ntitle: x\n---')
+      expect(await renderFm('---\ntitle: x\n---')).toBe('')
+    })
+
+    it('preserveFrontmatter: false 時一律當內文', async () => {
+      const html = String(await withFm.process(
+        preprocessMarkdown('---\ntitle: x\n---\n正文', { preserveFrontmatter: false })
+      ))
+      expect(html).toContain('title: x')
+    })
+  })
+
+  describe('不是 frontmatter：照內文顯示', () => {
+    const cases: Record<string, [string, string]> = {
+      '一般文字': ['---\n標題文字\n---\n正文', '<hr>\n<p>標題文字</p>\n<hr>\n<p>正文</p>'],
+      '英文句子': ['---\nHello, world\n---\n正文', '<hr>\n<p>Hello, world</p>\n<hr>\n<p>正文</p>'],
+      '非 ASCII 的鍵': ['---\n標題: 文字\n---\n正文', '<hr>\n<p>標題: 文字</p>\n<hr>\n<p>正文</p>'],
+      '設定混著一般文字': ['---\ntitle: x\n正文一句\n---\n正文', '<hr>\n<p>title: x<br>\n正文一句</p>\n<hr>\n<p>正文</p>'],
+      '空區塊': ['---\n---\n正文', '<hr>\n<hr>\n<p>正文</p>'],
+      '只有註解': ['---\n# 標題\n---\n正文', '<hr>\n<h1>標題</h1>\n<hr>\n<p>正文</p>'],
+      'TOML 圍欄包一般文字': ['+++\n文字\n+++\n正文', '<p>+++<br>\n文字<br>\n+++<br>\n正文</p>'],
+      '開頭只有一條分隔線': ['---\n\n正文', '<hr>\n<br>\n<p>正文</p>'],
+    }
+    for (const [name, [src, html]] of Object.entries(cases)) {
+      it(name, async () => {
+        expect(await renderFm(src)).toBe(html)
+      })
+    }
+  })
+})
