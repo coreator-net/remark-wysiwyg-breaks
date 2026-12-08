@@ -68,8 +68,8 @@ unified()
 
 ## How It Works
 
-### Markdown Syntax Lines (unchanged)
-The following are recognized as Markdown syntax and left untouched:
+### Markdown Syntax Lines
+The following are recognized as Markdown syntax:
 - Headings (`# heading`)
 - Lists (`- item`, `1. item`)
 - Blockquotes (`> quote`)
@@ -77,8 +77,24 @@ The following are recognized as Markdown syntax and left untouched:
 - Horizontal rules (`---`, `***`, `___`)
 - Code blocks (` ``` `)
 
+Headings, table rows, rules and code fences are left untouched. Blockquote lines
+and list items receive the same hard break as content lines, so `> a\n> b` and
+`- a\n  b` render on two lines, as in the editor.
+
 ### Content Lines
 Non-syntax lines receive two trailing spaces to create hard breaks.
+
+### Adjacent Lines
+A line directly below another (no empty line between) always renders as a line
+of its own. Where Markdown would pull it into the block above, a bare paragraph
+break (no extra height) is inserted first:
+
+| Source | Without the plugin | With the plugin |
+|---|---|---|
+| `> q\nP`, `- a\nP` | `P` joins the quote / list item (lazy continuation) | `P` is a paragraph |
+| table, then `P` (no pipe) | `P` becomes a table row | `P` is a paragraph |
+| `A\n---` | `A` becomes a heading (setext) | `A`, then a rule |
+| `A\n===`, `A\n-` | `A` becomes a heading (setext) | `A`, then the literal text |
 
 ### Empty Lines
 

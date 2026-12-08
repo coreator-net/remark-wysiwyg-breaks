@@ -72,8 +72,9 @@ describe('清單後方的空行', () => {
     expect(await render('+ A\n  more\n\n\nAfter')).toMatch(/<\/ul>\s*<p><br><br><\/p>/)
   })
 
-  it('惰性延續的項目也正確收尾', async () => {
-    expect(await render('+ A\nlazy\n\n\nAfter')).toMatch(/<\/ul>\s*<p><br><br><\/p>/)
+  it('惰性延續的行自成段落，不再併入清單（1.1.0）', async () => {
+    const html = await render('+ A\nlazy\n\n\nAfter')
+    expect(html).toMatch(/<li>A<\/li>\n<\/ul>\n<p>lazy<br>\n<br><br><\/p>/)
   })
 
   it('巢狀清單正確收尾', async () => {
@@ -215,5 +216,68 @@ describe('清單內的單一空行維持同一個清單', () => {
 
   it('清單結束後的未縮排段落照常補 <br>', async () => {
     expect(await render('- a\n\n- b\n\nAfter')).toMatch(/<\/ul>\n<br>\n<p>After<\/p>/)
+  })
+})
+
+/**
+ * 緊鄰的下一行不被吸進上面的區塊（1.1.0）。
+ *
+ * 編輯器裡每一行都獨立成行。引用行與清單項原本不補硬換行，下一行就併到同一行；
+ * 惰性延續、表格多一列、setext 標題則是把下一行吸進上面的區塊。
+ */
+describe('緊鄰的下一行在預覽中也獨立成行', () => {
+  const cases: Record<string, [string, string]> = {
+    '引用連續兩行': ['> a\n> b', '<blockquote>\n<p>a<br>\nb</p>\n</blockquote>'],
+    '清單項後接縮排行': ['- a\n  b', '<ul>\n<li>a<br>\nb</li>\n</ul>'],
+    '引用後直接接段落': ['> q\nP', '<blockquote>\n<p>q</p>\n</blockquote>\n<p>P</p>'],
+    '清單後直接接段落': ['- a\nP', '<ul>\n<li>a</li>\n</ul>\n<p>P</p>'],
+    '有序清單後直接接段落': ['1. a\n2. b\nP', '<ol>\n<li>a</li>\n<li>b</li>\n</ol>\n<p>P</p>'],
+    '段落後接 ---': ['A\n---', '<p>A</p>\n<hr>'],
+    '段落後接 ===': ['A\n===', '<p>A</p>\n<p>===</p>'],
+    '段落後接單獨的 -': ['A\n-', '<p>A</p>\n<p>-</p>'],
+    '段落後接 --': ['A\n--', '<p>A</p>\n<p>--</p>'],
+  }
+
+  for (const [name, [src, html]] of Object.entries(cases)) {
+    it(name, async () => {
+      expect(await render(src)).toBe(html)
+    })
+  }
+
+  it('表格後直接接文字不會變成一列', async () => {
+    for (const src of ['| a |\n|---|\n| 1 |\nP', 'a | b\n--|--\n1 | 2\nP']) {
+      const html = await render(src)
+      expect(html).toMatch(/<\/table>\n<p>P<\/p>$/)
+      expect(html).not.toMatch(/<td>P<\/td>/)
+    }
+  })
+
+  it('表格內的列不受影響', async () => {
+    expect(await render('| a |\n|---|\n| 1 |\n| 2 |')).toContain('<tr><td>1</td></tr><tr><td>2</td></tr>')
+  })
+
+  it('緊鄰的清單項、巢狀清單、引用內的清單維持原結構', async () => {
+    expect(await render('- a\n- b')).toBe('<ul>\n<li>a</li>\n<li>b</li>\n</ul>')
+    expect(await render('- a\n  - b\n- c')).toBe(
+      '<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n<li>c</li>\n</ul>'
+    )
+    expect(await render('> q\n> - a\n> - b')).toBe(
+      '<blockquote>\n<p>q</p>\n<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n</blockquote>'
+    )
+  })
+
+  it('引用內的空引用行仍是段落分隔', async () => {
+    expect(await render('> a\n>\n> b')).toBe('<blockquote>\n<p>a</p>\n<p>b</p>\n</blockquote>')
+  })
+
+  it('清單與引用內的程式碼區塊不受硬換行影響', async () => {
+    expect(await render('- a\n  ```\n  x\n  ```')).toContain('<pre><code>x\n</code></pre>')
+    expect(await render('> ```\n> x\n> ```')).toContain('<pre><code>x\n</code></pre>')
+  })
+
+  it('空行隔開的 --- 仍是分隔線，frontmatter 不受影響', async () => {
+    expect(await render('A\n\n---\n\nB')).toContain('<hr>')
+    // 此檔的管線沒有 remark-frontmatter，故在前處理層確認 frontmatter 原樣保留
+    expect(preprocessMarkdown('---\ntitle: x\n---\n正文')).toBe('---\ntitle: x\n---\n正文  ')
   })
 })

@@ -26,11 +26,28 @@ A                  <p>A</p>
 
 Verified end to end in arthub-frontend (the real `renderMarkdown`, including `rehype-sanitize`, with the `Viewer.vue` styles in Chromium): every affected boundary moved from 1 to 2 lines apart; paragraph↔paragraph and 2+ empty lines are unchanged.
 
-**Note:** Existing content changes layout. Wherever a heading, blockquote, list, table, rule or code block sits one empty line away from its neighbour, the preview now shows one more line. This is why the release is a minor version.
+#### A line directly below a blockquote, list, table or paragraph is pulled into that block
+
+**Problem:** The editor shows every line on its own, but several adjacent-line cases were merged or restructured in the preview:
+
+| Source | Before | After |
+|---|---|---|
+| `> a\n> b` | `a b` on one line | `a` / `b` |
+| `- a\n  b` | `a b` on one line | `a` / `b` |
+| `> q\nP`, `- a\nP` (lazy continuation) | `P` joined the quote / list item, on the same line | `P` is its own paragraph |
+| table, then `P` with no pipe | `P` became an extra table row | `P` is its own paragraph |
+| `A\n---` (setext) | `A` became an `<h2>`, the rule vanished | `A`, then `<hr>` |
+| `A\n===` / `A\n-` (setext) | `A` became a heading | `A`, then the literal `===` / `-` |
+
+**Root cause:** Blockquote lines and list items are syntax lines, which never received the trailing-space hard break, so the following line became a soft break (rendered as a space). The other cases are CommonMark rules — lazy continuation, GFM table rows continuing until a blank line, setext underlines — that attach the next line to the block above.
+
+**Fix:** Blockquote lines and list items now get the trailing-space hard break too (ignored at the end of a block, so nothing changes there; code-block placeholders are excluded). When the line directly below leaves a blockquote, a list (unindented, not a list item), a table (no pipe), or is a setext underline below a paragraph, a bare paragraph break is inserted first. A paragraph break adds no height, so the gap stays one line, as in the editor. A lone `-` underline is escaped to `\-` so it does not turn into an empty list item.
+
+**Note:** Existing content changes layout. Wherever a heading, blockquote, list, table, rule or code block sits one empty line away from its neighbour, the preview now shows one more line; multi-line blockquotes and list items now break where the source breaks. This is why the release is a minor version.
 
 ### Tests
 
-Render-level suites for single empty lines next to every syntax block, and for the list exception (loose lists, ordered lists, indented continuation, nested lists, code blocks inside lists). 22 new inputs added to the invariants corpus.
+Render-level suites for single empty lines next to every syntax block, the list exception (loose lists, ordered lists, indented continuation, nested lists, code blocks inside lists) and every adjacent-line case above. 34 new inputs added to the invariants corpus. The `<li>` / `<blockquote>` invariants now target injected empty-line `<br>` runs (consecutive, or at the end of a paragraph) instead of any `<br>`, since hard breaks inside them are now expected.
 
 ---
 

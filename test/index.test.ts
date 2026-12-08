@@ -101,8 +101,8 @@ Content here`
   })
 
   it('should NOT add <br> for single empty line inside a list', () => {
-    expect(preprocessMarkdown('- a\n\n- b')).toBe('- a\n\n- b')
-    expect(preprocessMarkdown('- a\n\n  more')).toBe('- a\n\n  more  ')
+    expect(preprocessMarkdown('- a\n\n- b')).toBe('- a  \n\n- b  ')
+    expect(preprocessMarkdown('- a\n\n  more')).toBe('- a  \n\n  more  ')
   })
 
   it('should add <br> for single empty line between two content lines', () => {

@@ -131,6 +131,20 @@ const corpus: Record<string, string> = {
   '單空行：不同標記的清單': '- a\n\n* b',
   '單空行：完整範例': '## 第七章\n\n天還沒亮，霧就先到了。\n\n老周把煤油燈擱在窗台上。\n\n> 引言一句。\n\n我沒有回答。',
 
+  // 緊鄰的下一行（1.1.0：不被吸進上面的區塊）
+  '緊鄰：引用連續兩行': '> a\n> b',
+  '緊鄰：清單項後接縮排行': '- a\n  b',
+  '緊鄰：引用後接段落': '> q\nP',
+  '緊鄰：清單後接段落': '- a\nP',
+  '緊鄰：表格後接段落': '| a |\n|---|\n| 1 |\nP',
+  '緊鄰：無前導管線表格後接段落': 'a | b\n--|--\n1 | 2\nP',
+  '緊鄰：段落後接 ---': 'A\n---',
+  '緊鄰：段落後接 ===': 'A\n===',
+  '緊鄰：段落後接 -': 'A\n-',
+  '緊鄰：引用內清單': '> q\n> - a\n> - b',
+  '緊鄰：巢狀清單回上層': '- a\n  - b\n- c',
+  '緊鄰：引用惰性後空兩行': '> q\nlazy\n\n\nAfter',
+
   // 非 ASCII
   '中文內容': '第一行\n\n\n第二行',
   '全形空白開頭': '　　縮排\n\n\nAfter',
@@ -146,14 +160,16 @@ describe('結構不變量（全語料掃描）', () => {
     expect(html).not.toMatch(/<td[^>]*><\/td>/)
   })
 
-  it.each(entries)('%s：<br> 不被吃進 <li>', async (_name, src) => {
+  // 引用與清單項內的行與行之間本來就有硬換行（a<br>\nb，1.1.0 起），那是預期的。
+  // 空行注入的 <br> 的特徵是「後面沒有文字」：連續的 <br>，或落在段尾的 <br>。
+  it.each(entries)('%s：空行的 <br> 不被吃進 <li>', async (_name, src) => {
     const html = await render(src)
-    expect(html).not.toMatch(/<li[^>]*>[^<]*<br>/)
+    expect(html).not.toMatch(/<li[^>]*>(?:(?!<\/li>)[\s\S])*?<br>\s*(?:<br>|<\/p>|<\/li>)/)
   })
 
-  it.each(entries)('%s：<br> 不被吃進 <blockquote>', async (_name, src) => {
+  it.each(entries)('%s：空行的 <br> 不被吃進 <blockquote>', async (_name, src) => {
     const html = await render(src)
-    expect(html).not.toMatch(/<blockquote>(?:(?!<\/blockquote>)[\s\S])*<br>/)
+    expect(html).not.toMatch(/<blockquote>(?:(?!<\/blockquote>)[\s\S])*?<br>\s*(?:<br>|<\/p>)/)
   })
 
   it.each(entries)('%s：不產生巢狀 <p>', async (_name, src) => {

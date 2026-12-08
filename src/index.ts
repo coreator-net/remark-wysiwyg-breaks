@@ -260,6 +260,11 @@ export function preprocessMarkdown(
   // keeps inside the list (loose list / indented continuation).
   let inList = false
   let listKind: string | null = null
+  // Whether the previous non-empty line was a blockquote line.
+  let inQuote = false
+  // Whether the previous non-empty line was plain paragraph text (outside any
+  // list, blockquote or table) — the only place a setext underline applies.
+  let prevWasParagraph = false
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
@@ -273,9 +278,12 @@ export function preprocessMarkdown(
       continue
     }
 
-    const isCurrentSyntax = isMdSyntaxLine(line) || line.includes('<<<CODEBLOCK_')
+    const isCodePlaceholder = line.includes('<<<CODEBLOCK_')
+    const isCurrentSyntax = isMdSyntaxLine(line) || isCodePlaceholder
     const isIndented = /^[ \t]/.test(line)
+    const isQuote = /^ {0,3}>/.test(line)
     const kind = listMarkerKind(line)
+    let setextDash = false
 
     // Non-empty line: process accumulated empty lines first
     if (emptyLineCount > 0) {
@@ -297,16 +305,38 @@ export function preprocessMarkdown(
       emptyLineCount = 0
       inContainer = false
       inTable = false
+    } else if (result.length > 0) {
+      // Directly below the previous line (no empty line between). The editor
+      // shows it as a line of its own, so it must not be pulled into the block
+      // above: close that block with a bare paragraph break, which adds no
+      // height. Cases:
+      //   > q / P      lazy continuation into the blockquote
+      //   - a / P      lazy continuation into the list item
+      //   table / P    an extra table row
+      //   A / ---      setext heading (also `===` and a lone `-`)
+      const leavesQuote = inQuote && !isQuote
+      const leavesList = inList && !isIndented && kind === null
+      const leavesTable = inTable && !line.includes('|')
+      const setext = prevWasParagraph && /^ {0,3}(=+|-+)[ \t]*$/.test(line)
+      setextDash = setext && /^ {0,3}-[ \t]*$/.test(line)
+      if (leavesQuote || leavesList || leavesTable || setext) {
+        result.push('')
+        inContainer = false
+        inTable = false
+        if (leavesList) inList = false
+      }
     }
 
-    // Process current line
-    if (isCurrentSyntax) {
-      // Markdown syntax line: keep as is
-      result.push(line)
-    } else {
-      // Content line: add two trailing spaces (hard break)
-      result.push(line + '  ')
-    }
+    // Process current line. Content lines, blockquote lines and list items get
+    // two trailing spaces (hard break) so the next line starts a new visual
+    // line, as it does in the editor; at the end of a block they are ignored.
+    // Other syntax lines (heading, table row, rule, code fence) are kept as is.
+    const hardBreak =
+      !isCurrentSyntax || ((isQuote || kind !== null) && !isCodePlaceholder)
+    // A lone `-` that was a setext underline would, once the paragraph above is
+    // closed, become an empty list item (a bare bullet). Escape it to plain text.
+    const out = setextDash ? line.replace('-', '\\-') : line
+    result.push(hardBreak ? out + '  ' : out)
 
     // List membership: an item opens (or continues) the list; content lines
     // stay in it (lazy / indented continuation); an unindented non-list syntax
@@ -333,6 +363,9 @@ export function preprocessMarkdown(
     } else if (isCurrentSyntax) {
       inContainer = false
     }
+
+    inQuote = isQuote
+    prevWasParagraph = !isCurrentSyntax && !inList && !inQuote && !inTable
   }
 
   // Handle trailing empty lines
