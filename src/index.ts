@@ -70,6 +70,23 @@ function isContainerLine(line: string): boolean {
 }
 
 /**
+ * Return the marker kind of a list item line, or null if it is not one.
+ *
+ * Bullet items are keyed by their character (`-`, `*`, `+`), ordered items by
+ * their delimiter (`.` or `)`). CommonMark starts a new list whenever the kind
+ * changes, so two items of the same kind separated by a single empty line form
+ * one (loose) list, while different kinds form two lists.
+ */
+function listMarkerKind(line: string): string | null {
+  const trimmed = line.trim()
+  const bullet = trimmed.match(/^([*\-+])\s/)
+  if (bullet) return bullet[1]
+  const ordered = trimmed.match(/^\d+([.)])\s/)
+  if (ordered) return ordered[1]
+  return null
+}
+
+/**
  * Check if a line is a GFM table delimiter row, e.g. `|---|---|` or `--|--`.
  *
  * GFM allows tables without leading or trailing pipes, so the delimiter row is
@@ -232,15 +249,17 @@ export function preprocessMarkdown(
 
   const result: string[] = []
   let emptyLineCount = 0
-  // false = content, true = syntax; starts false so leading empty lines before
-  // content are treated as content→content and preserved with <br>
-  let prevWasSyntax = false
   // Whether we are inside a container block (list / blockquote / table) that
   // would otherwise swallow the <br> run emitted for the empty lines.
   let inContainer = false
   // Tracks a GFM table that was opened by a delimiter row; such a table has no
   // leading pipe requirement, so membership is decided by the pipe character.
   let inTable = false
+  // Whether we are inside a list, and the marker kind of its last top-level
+  // (unindented) item. Used to recognise a single empty line that the parser
+  // keeps inside the list (loose list / indented continuation).
+  let inList = false
+  let listKind: string | null = null
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
@@ -255,16 +274,24 @@ export function preprocessMarkdown(
     }
 
     const isCurrentSyntax = isMdSyntaxLine(line) || line.includes('<<<CODEBLOCK_')
+    const isIndented = /^[ \t]/.test(line)
+    const kind = listMarkerKind(line)
 
     // Non-empty line: process accumulated empty lines first
     if (emptyLineCount > 0) {
-      const bothContent = !prevWasSyntax && !isCurrentSyntax
-      // content↔content: 1+ empty lines → <br>
-      // anything involving syntax: 2+ empty lines → <br>
-      if (emptyLineCount >= 2 || bothContent) {
+      // A single empty line followed by an indented line or a same-kind item
+      // stays inside the list. Injecting <br> there would split the list, so
+      // that one case is left to the parser and the empty line is not shown.
+      const continuesList =
+        inList && (isIndented || (kind !== null && kind === listKind))
+      // N empty lines → N <br>, whatever the neighbouring blocks are, so the
+      // preview shows exactly the empty lines the editor shows.
+      if (emptyLineCount >= 2 || !continuesList) {
         const brs = Array(emptyLineCount).fill('<br>').join('')
         if (inContainer) result.push('')
         result.push(brs)
+        // The <br> run closes any list (two or more empty lines split it).
+        inList = false
       }
       result.push('')
       emptyLineCount = 0
@@ -281,7 +308,16 @@ export function preprocessMarkdown(
       result.push(line + '  ')
     }
 
-    prevWasSyntax = isCurrentSyntax
+    // List membership: an item opens (or continues) the list; content lines
+    // stay in it (lazy / indented continuation); an unindented non-list syntax
+    // line (heading, quote, table, rule, code fence) closes it.
+    if (kind !== null) {
+      if (!inList || !isIndented) listKind = kind
+      inList = true
+    } else if (isCurrentSyntax && !isIndented) {
+      inList = false
+    }
+
     // Content lines keep an open container open (lazy continuation); a
     // non-container syntax line (heading, rule, code fence) closes it.
     const trimmedLine = line.trim()

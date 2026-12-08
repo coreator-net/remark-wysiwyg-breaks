@@ -82,16 +82,23 @@ Non-syntax lines receive two trailing spaces to create hard breaks.
 
 ### Empty Lines
 
-The plugin applies context-aware rules:
+Every empty line becomes one `<br>`, whatever blocks it sits between — a
+heading, blockquote, list, table, rule or code block included. With paragraph
+margins set to 0, the rendered gap between two blocks is always *empty lines + 1*
+lines, matching what the editor shows.
 
 | Previous line | Next line | Empty line count | Result |
 |---------------|-----------|------------------|--------|
-| content | content | 1+ | `<br>` per empty line |
-| content | syntax | 1 | paragraph separator only |
-| content | syntax | 2+ | `<br>` per empty line |
-| syntax | content | 1 | paragraph separator only |
-| syntax | content | 2+ | `<br>` per empty line |
-| (start of file) | content | 1+ | `<br>` per empty line |
+| any | any | 1+ | `<br>` per empty line |
+| list item | same-kind list item, or indented line | 1 | paragraph separator only (see below) |
+| list item | same-kind list item, or indented line | 2+ | `<br>` per empty line (the list is split) |
+
+**Exception — a single empty line inside a list.** In `- a\n\n- b` or
+`- a\n\n  more`, the empty line belongs to the list (a loose list / an indented
+continuation). Injecting `<br>` there would split the list in two, so the line
+is left to the parser and does not show in the preview. Items with a different
+marker (`-` then `*`, `1.` then `1)`) already start a new list, so they get the
+`<br>` as usual.
 
 ### Inline HTML Tags (`<i>`, `<em>`, `<b>`, etc.)
 

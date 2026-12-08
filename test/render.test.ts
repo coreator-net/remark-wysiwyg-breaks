@@ -122,3 +122,98 @@ describe('其他區塊的空行行為維持不變', () => {
     })
   }
 })
+
+/**
+ * 語法行旁的單一空行（1.1.0）。
+ *
+ * 編輯器裡空一行就佔一行高度，Viewer 的段落邊距又是 0，所以每一個空行都必須
+ * 變成一個 <br>，不論相鄰的是段落還是標題／引用／清單／表格。唯一的例外是
+ * 清單內的空行：補 <br> 會把清單拆成兩個，故交給解析器處理。
+ */
+describe('語法行旁的單一空行補上一個 <br>', () => {
+  const cases: Record<string, [string, RegExp]> = {
+    '標題後': ['## H\n\nA', /<h2>H<\/h2>\n<br>\n<p>A<\/p>/],
+    '標題前': ['A\n\n## H', /<p>A<br>\n<br><\/p>\n<h2>H<\/h2>/],
+    '引用前': ['A\n\n> q', /<p>A<br>\n<br><\/p>\n<blockquote>/],
+    '引用後': ['> q\n\nA', /<\/blockquote>\n<br>\n<p>A<\/p>/],
+    '清單前': ['A\n\n- x', /<p>A<br>\n<br><\/p>\n<ul>/],
+    '清單後': ['- x\n\nA', /<\/ul>\n<br>\n<p>A<\/p>/],
+    '表格前': ['A\n\n| a |\n|---|\n| 1 |', /<p>A<br>\n<br><\/p>\s*<table>/],
+    '表格後': ['| a |\n|---|\n| 1 |\n\nA', /<\/table>\n<br>\n<p>A<\/p>/],
+    '水平線前後': ['A\n\n---\n\nB', /<p>A<br>\n<br><\/p>\n<hr>\n<br>\n<p>B<\/p>/],
+    '程式碼區塊前後': ['A\n\n```\nx\n```\n\nB', /<p>A<br>\n<br><\/p>\n<pre><code>x\n<\/code><\/pre>\n<br>\n<p>B<\/p>/],
+    '標題接標題': ['# A\n\n## B', /<h1>A<\/h1>\n<br>\n<h2>B<\/h2>/],
+    '兩個引用之間': ['> a\n\n> b', /<\/blockquote>\n<br>\n<blockquote>/],
+  }
+
+  for (const [name, [src, pattern]] of Object.entries(cases)) {
+    it(name, async () => {
+      expect(await render(src)).toMatch(pattern)
+    })
+  }
+
+  it('<br> 不被吃進引用或清單', async () => {
+    for (const src of ['> q\n\nA', '- x\n\nA', '> q\n\n- x', '- x\n\n> q']) {
+      const html = await render(src)
+      expect(html).not.toMatch(/<blockquote>(?:(?!<\/blockquote>)[\s\S])*<br>/)
+      expect(html).not.toMatch(/<li[^>]*>[^<]*<br>/)
+    }
+  })
+
+  it('空兩行時維持 N 個 <br>，不退步', async () => {
+    expect(await render('A\n\n\n> q')).toMatch(/<p>A<br>\n<br><br><\/p>\n<blockquote>/)
+  })
+
+  it('報告中的完整範例：每個空行都顯示', async () => {
+    const html = await render(
+      '## 第七章\n\n天還沒亮，霧就先到了。\n\n老周把煤油燈擱在窗台上。\n\n> 引言一句。\n\n我沒有回答。'
+    )
+    expect(html).toBe(
+      '<h2>第七章</h2>\n<br>\n<p>天還沒亮，霧就先到了。<br>\n<br></p>\n' +
+      '<p>老周把煤油燈擱在窗台上。<br>\n<br></p>\n' +
+      '<blockquote>\n<p>引言一句。</p>\n</blockquote>\n<br>\n<p>我沒有回答。</p>'
+    )
+  })
+})
+
+describe('清單內的單一空行維持同一個清單', () => {
+  const count = (html: string, tag: string) => (html.match(new RegExp(`<${tag}[ >]`, 'g')) ?? []).length
+
+  it('同種項目之間（鬆散清單）', async () => {
+    const html = await render('- a\n\n- b')
+    expect(count(html, 'ul')).toBe(1)
+    expect(html).not.toContain('<br>')
+  })
+
+  it('有序清單', async () => {
+    const html = await render('1. a\n\n2. b')
+    expect(count(html, 'ol')).toBe(1)
+    expect(html).not.toContain('<br>')
+  })
+
+  it('縮排延續的段落留在項目內', async () => {
+    expect(await render('- a\n\n  more')).toMatch(/<li>\n<p>a<\/p>\n<p>more<\/p>\n<\/li>/)
+  })
+
+  it('巢狀項目後回到上層項目', async () => {
+    const html = await render('- a\n  * b\n\n- c')
+    expect(count(html, 'ul')).toBe(2) // 外層 + 巢狀
+    expect(html).not.toContain('<br>')
+    expect(html).toMatch(/<\/ul>\s*<\/li>\s*<li>\s*<p>c<\/p>/)
+  })
+
+  it('清單內的程式碼區塊', async () => {
+    const html = await render('- a\n\n  ```\n  x\n  ```\n\n- b')
+    expect(count(html, 'ul')).toBe(1)
+    expect(html).not.toContain('<br>')
+  })
+
+  it('不同標記本來就是兩個清單，空行照常補 <br>', async () => {
+    const html = await render('- a\n\n* b')
+    expect(html).toMatch(/<\/ul>\n<br>\n<ul>/)
+  })
+
+  it('清單結束後的未縮排段落照常補 <br>', async () => {
+    expect(await render('- a\n\n- b\n\nAfter')).toMatch(/<\/ul>\n<br>\n<p>After<\/p>/)
+  })
+})

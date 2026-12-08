@@ -91,14 +91,18 @@ Content here`
     expect(result).toContain('### ⛤⛤⛤')
   })
 
-  it('should NOT add <br> for single empty line between content and syntax', () => {
+  it('should add one <br> for single empty line between content and syntax', () => {
     const input = `Some content
 
 ## Heading`
     const result = preprocessMarkdown(input)
-    // Single empty line between content and syntax should not produce <br>
-    const parts = result.split('\n')
-    expect(parts.some(p => p.includes('<br>'))).toBe(false)
+    // WYSIWYG: the editor shows that empty line, so the preview must too
+    expect(result).toBe('Some content  \n<br>\n\n## Heading')
+  })
+
+  it('should NOT add <br> for single empty line inside a list', () => {
+    expect(preprocessMarkdown('- a\n\n- b')).toBe('- a\n\n- b')
+    expect(preprocessMarkdown('- a\n\n  more')).toBe('- a\n\n  more  ')
   })
 
   it('should add <br> for single empty line between two content lines', () => {

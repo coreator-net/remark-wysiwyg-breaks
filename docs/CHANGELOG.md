@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.1.0] - 2026-12-08
+
+### Behaviour Change
+
+#### A single empty line next to a heading, blockquote, list or table now shows
+
+**Problem:** With exactly one empty line, and a Markdown syntax line (heading, blockquote, list, table, horizontal rule, code block) on either side, no `<br>` was emitted. Only a paragraph break remained, and since the consuming Viewer sets paragraph margins to 0, that empty line vanished from the preview even though the editor shows it. Two or more empty lines, or one between two plain paragraphs, were rendered correctly.
+
+```
+## H              <h2>H</h2>           (editor: 2 lines apart,
+                   <p>A</p>             preview: 1 line apart)
+A
+```
+
+**Root cause:** Deliberate exclusion in the empty-line rule — `emptyLineCount >= 2 || bothContent` — meant to keep the conventional "blank line after a heading" from adding space. It contradicted the package's own rule (one empty line typed, one empty line shown).
+
+**Fix:** Every empty line now becomes one `<br>`, whatever the neighbouring blocks are. The sole exception is a single empty line inside a list — followed by a same-kind item (`- a\n\n- b`) or an indented line (`- a\n\n  more`) — where a `<br>` would split the list; it is left to the parser as before.
+
+```
+## H              <h2>H</h2>
+                   <br>
+A                  <p>A</p>
+```
+
+Verified end to end in arthub-frontend (the real `renderMarkdown`, including `rehype-sanitize`, with the `Viewer.vue` styles in Chromium): every affected boundary moved from 1 to 2 lines apart; paragraph↔paragraph and 2+ empty lines are unchanged.
+
+**Note:** Existing content changes layout. Wherever a heading, blockquote, list, table, rule or code block sits one empty line away from its neighbour, the preview now shows one more line. This is why the release is a minor version.
+
+### Tests
+
+Render-level suites for single empty lines next to every syntax block, and for the list exception (loose lists, ordered lists, indented continuation, nested lists, code blocks inside lists). 22 new inputs added to the invariants corpus.
+
+---
+
 ## [1.0.5] - 2026-10-03
 
 ### Bug Fixes
