@@ -158,6 +158,19 @@ Renders as:
 
 Markdown syntax inside the block (bold, inline code, etc.) continues to work normally.
 
+### HTML Blocks (`<iframe>`, `<img>`, `<div>` …)
+
+A CommonMark HTML block runs until the next blank line, so the line directly
+below it is passed through as raw HTML (no Markdown, and after an `<iframe>` it
+even stays on the same visual line). The plugin prevents that:
+
+| Source line | Handling |
+|---|---|
+| `<iframe …></iframe>` (closed on the line) | prefixed with `<span></span>`, so it is an inline element in a paragraph, like `<video>` |
+| a lone `<img …>` / `<input …>` / `<wbr>` | prefixed with `<span></span>`, same as above |
+| a block tag closed on the same line, e.g. `<div align="center">x</div>`, `<hr>` | a bare paragraph break is inserted before the next line |
+| an HTML block spanning several lines (`<div>` … `</div>`) | left untouched |
+
 ## Changelog
 
 See [CHANGELOG.md](./docs/CHANGELOG.md).

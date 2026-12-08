@@ -153,6 +153,16 @@ const corpus: Record<string, string> = {
   '非 frontmatter：空區塊': '---\n---\n正文',
   '非 frontmatter：TOML 圍欄': '+++\n文字\n+++\n正文',
 
+  // HTML 區塊（1.1.0：不吃掉下一行）
+  'HTML：iframe 後緊接文字': '前文\n<iframe src="https://www.youtube.com/embed/a"></iframe>\n後文',
+  'HTML：iframe 前後空一行': '前文\n\n<iframe src="https://www.youtube.com/embed/a"></iframe>\n\n後文',
+  'HTML：iframe 前後空兩行': '前文\n\n\n<iframe src="https://www.youtube.com/embed/a"></iframe>\n\n\n後文',
+  'HTML：清單後接 iframe': '- a\n<iframe src="https://www.youtube.com/embed/a"></iframe>\n後文',
+  'HTML：img 單行後緊接文字': '前文\n\n<img src="a.png">\n後文',
+  'HTML：單行 div 後緊接文字': '<div align="center">置中</div>\n後文',
+  'HTML：單行 div 後空兩行': '<div align="center">置中</div>\n\n\n後文',
+  'HTML：多行 details': '<details>\n<summary>s</summary>\n內容\n</details>\n\n\n後文',
+
   // 非 ASCII
   '中文內容': '第一行\n\n\n第二行',
   '全形空白開頭': '　　縮排\n\n\nAfter',

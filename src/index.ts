@@ -145,6 +145,48 @@ function isTableDelimiterRow(line: string): boolean {
   return /^[\s|:-]+$/.test(trimmed) && trimmed.includes('|') && trimmed.includes('-')
 }
 
+/** Tag names that start a CommonMark type-6 HTML block. */
+const HTML_BLOCK_START_RE = new RegExp(
+  '^ {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\\s/>]|$)',
+  'i'
+)
+
+const VOID_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
+  'param', 'source', 'track', 'wbr',
+])
+
+/**
+ * Whether every non-void tag opened on the line is also closed on it.
+ */
+function isBalancedHtml(line: string): boolean {
+  let depth = 0
+  for (const m of line.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*?(\/?)>/g)) {
+    if (VOID_TAGS.has(m[2].toLowerCase()) || m[3] === '/') continue
+    depth += m[1] ? -1 : 1
+    if (depth < 0) return false
+  }
+  return depth === 0
+}
+
+/**
+ * Whether the line is an inline element that CommonMark would nonetheless turn
+ * into an HTML block: a complete `<iframe>…</iframe>` (type 6) or a lone void
+ * `<img>` / `<input>` / `<wbr>` tag (type 7).
+ *
+ * An HTML block runs until the next blank line, so the line directly below is
+ * swallowed as raw HTML: no Markdown, and it sits on the same visual line as
+ * the iframe. Prefixing an empty `<span></span>` keeps the element inline in a
+ * paragraph instead, where the ordinary line-break rules apply — exactly how
+ * `<video>` / `<audio>` already behave.
+ */
+function isInlineHtmlBlockLine(line: string): boolean {
+  if (/^ {0,3}<iframe[\s>]/i.test(line)) {
+    return /<\/iframe>/i.test(line) && isBalancedHtml(line)
+  }
+  return /^ {0,3}<(?:img|input|wbr)\b[^<>]*\/?>[ \t]*$/i.test(line)
+}
+
 /**
  * Pre-process lines to handle standalone HTML inline opening tags.
  *
@@ -315,9 +357,17 @@ export function preprocessMarkdown(
   // Whether the previous non-empty line was plain paragraph text (outside any
   // list, blockquote or table) — the only place a setext underline applies.
   let prevWasParagraph = false
+  // Whether we are inside an HTML block that spans several lines (left to the
+  // parser untouched), and whether the previous line was a one-line HTML block
+  // that closes all its tags (whose next line must not be swallowed).
+  let inHtmlBlock = false
+  let prevWasClosedHtmlBlock = false
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
+    let line = lines[i]
+    if (!inHtmlBlock && isInlineHtmlBlockLine(line)) {
+      line = '<span></span>' + line.replace(/^ +/, '')
+    }
 
     // Empty line: accumulate count
     // Also treat lines containing only zero-width / invisible Unicode characters as empty
@@ -325,6 +375,7 @@ export function preprocessMarkdown(
     const stripped = line.replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, '')
     if (stripped.trim() === '') {
       emptyLineCount++
+      inHtmlBlock = false
       continue
     }
 
@@ -334,6 +385,10 @@ export function preprocessMarkdown(
     const isQuote = /^ {0,3}>/.test(line)
     const kind = listMarkerKind(line)
     let setextDash = false
+    // A type-6 HTML block line (`<div …>`, `<hr>`, `<details>` …) outside an
+    // open HTML block. Closed on the same line it is a one-line block.
+    const htmlBlockStart = !inHtmlBlock && HTML_BLOCK_START_RE.test(line)
+    const closedHtmlBlock = htmlBlockStart && isBalancedHtml(line)
 
     // Non-empty line: process accumulated empty lines first
     if (emptyLineCount > 0) {
@@ -364,12 +419,14 @@ export function preprocessMarkdown(
       //   - a / P      lazy continuation into the list item
       //   table / P    an extra table row
       //   A / ---      setext heading (also `===` and a lone `-`)
+      //   <div>x</div> / P   raw text inside the HTML block
+      const leavesHtml = prevWasClosedHtmlBlock
       const leavesQuote = inQuote && !isQuote
       const leavesList = inList && !isIndented && kind === null
       const leavesTable = inTable && !line.includes('|')
       const setext = prevWasParagraph && /^ {0,3}(=+|-+)[ \t]*$/.test(line)
       setextDash = setext && /^ {0,3}-[ \t]*$/.test(line)
-      if (leavesQuote || leavesList || leavesTable || setext) {
+      if (leavesHtml || leavesQuote || leavesList || leavesTable || setext) {
         result.push('')
         inContainer = false
         inTable = false
@@ -414,8 +471,14 @@ export function preprocessMarkdown(
       inContainer = false
     }
 
+    // A one-line HTML block also swallows a <br> run emitted right below it.
+    if (closedHtmlBlock) inContainer = true
+    if (htmlBlockStart && !closedHtmlBlock) inHtmlBlock = true
+    prevWasClosedHtmlBlock = closedHtmlBlock
+
     inQuote = isQuote
-    prevWasParagraph = !isCurrentSyntax && !inList && !inQuote && !inTable
+    prevWasParagraph =
+      !isCurrentSyntax && !inList && !inQuote && !inTable && !htmlBlockStart && !inHtmlBlock
   }
 
   // Handle trailing empty lines

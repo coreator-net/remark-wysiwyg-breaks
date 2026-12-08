@@ -283,6 +283,60 @@ describe('緊鄰的下一行在預覽中也獨立成行', () => {
 })
 
 /**
+ * HTML 區塊不吃掉下一行（1.1.0）。
+ *
+ * CommonMark 的 HTML 區塊會一直延續到下一個空行。`<iframe>`（type 6）、單獨一行的
+ * `<img>`（type 7）、一行就關閉的 `<div>…</div>` 後面緊接的那一行，原本會被當成原始
+ * HTML 吃進去：Markdown 不解析，而且 iframe 後的文字跟它擠在同一行。
+ * 編輯器把貼上的 YouTube 網址換成一行 `<iframe>`，這種寫法因此很常見。
+ */
+describe('HTML 區塊不吃掉下一行', () => {
+  const Y = '<iframe src="https://www.youtube.com/embed/abc" allowfullscreen></iframe>'
+
+  it('iframe 後緊接的文字換行顯示，Markdown 照常解析', async () => {
+    expect(await render(`前文\n${Y}\n**後文**`)).toMatch(
+      /^<p>前文<br>\n<span><\/span><iframe [^>]*><\/iframe><br>\n<strong>後文<\/strong><\/p>$/
+    )
+  })
+
+  it('iframe 前後空一行與一般段落一樣各補一個 <br>', async () => {
+    const html = await render(`前文\n\n${Y}\n\n後文`)
+    expect(html).toMatch(/<p>前文<br>\n<br><\/p>/)
+    expect(html).toMatch(/<\/iframe><br>\n<br><\/p>\n<p>後文<\/p>$/)
+  })
+
+  it('行內的 iframe 不受影響', async () => {
+    expect(await render(`看 ${Y} 好`)).toMatch(/^<p>看 <iframe[^>]*><\/iframe> 好<\/p>$/)
+  })
+
+  it('沒關閉的 iframe 不改寫', async () => {
+    expect(preprocessMarkdown('<iframe src="x">')).toBe('<iframe src="x">  ')
+  })
+
+  it('單獨一行的 img 後緊接的文字換行顯示', async () => {
+    expect(await render('前文\n\n<img src="a.png">\n**後文**')).toMatch(
+      /<p><span><\/span><img src="a.png"><br>\n<strong>後文<\/strong><\/p>$/
+    )
+  })
+
+  it('一行就關閉的 div 後緊接的文字成為獨立段落', async () => {
+    const html = await render('<div align="center">置中</div>\n**後文**')
+    expect(html).toMatch(/<\/div>\s*<p><strong>後文<\/strong><\/p>$/)
+  })
+
+  it('<hr> 標籤後緊接的文字成為獨立段落', async () => {
+    expect(await render('<hr>\n後文')).toMatch(/<hr>\s*<p>後文<\/p>$/)
+  })
+
+  it('跨多行的 HTML 區塊維持原樣', async () => {
+    expect(preprocessMarkdown('<div>\n<p>x</p>\n內容\n</div>')).toBe('<div><p>x</p>  \n內容  \n</div>  ')
+    expect(preprocessMarkdown('<details>\n<summary>s</summary>\n內容\n</details>')).toBe(
+      '<details><summary>s</summary>  \n內容  \n</details>  '
+    )
+  })
+})
+
+/**
  * 嚴格的 frontmatter 判斷（1.1.0）。
  *
  * remark-frontmatter 會把開頭任何 `---` … `---` 區塊藏起來。使用者在簡介、留言

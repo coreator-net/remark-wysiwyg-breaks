@@ -53,11 +53,24 @@ Verified end to end in arthub-frontend (the real `renderMarkdown`, including `re
 
 Checked against the 53 generated Nuxt Content files in artia (which call this with `preserveFrontmatter: true`): all still recognised as frontmatter.
 
+#### A line directly below an `<iframe>`, a lone `<img>` or a one-line HTML block was swallowed
+
+**Problem:** The editor turns a pasted YouTube URL into a line of `<iframe src="https://www.youtube.com/embed/…"></iframe>`. The line directly below it was rendered as raw HTML: no Markdown (`**bold**` stayed literal), and it sat on the same visual line as the iframe. The same happened below a lone `<img>` line after an empty line, and below a one-line block such as `<div align="center">…</div>` or `<hr>`. After an iframe, a single empty line also vanished (the `<br>` only ended the iframe's line).
+
+**Root cause:** CommonMark HTML blocks run until the next blank line. `<iframe>` and `<div>` start a type-6 block (which can even interrupt a paragraph); a line holding only one complete tag, such as `<img …>`, starts a type-7 block. Everything up to the next blank line is passed through as raw HTML.
+
+**Fix:**
+- An `<iframe>…</iframe>` line (tags closed on the line) and a lone `<img>` / `<input>` / `<wbr>` line are prefixed with an empty `<span></span>`. The line no longer starts with a block tag, so it is an ordinary paragraph line with inline HTML — the same as `<video>` / `<audio>` — and hard breaks and empty lines apply as usual.
+- After any other type-6 line that closes all its tags on the same line (`<div …>…</div>`, `<hr>`, `<p>…</p>` …), a bare paragraph break is inserted before the next line, and the `<br>` run for following empty lines is emitted outside the block.
+- HTML blocks spanning several lines (`<div>` … `</div>`, `<details>` … `</details>`) are left untouched, as before.
+
+If a downstream sanitizer removes the iframe (islas-shared only keeps YouTube embeds), its line remains as an empty line, matching the editor.
+
 **Note:** Existing content changes layout. Wherever a heading, blockquote, list, table, rule or code block sits one empty line away from its neighbour, the preview now shows one more line; multi-line blockquotes and list items now break where the source breaks. This is why the release is a minor version.
 
 ### Tests
 
-Render-level suites for single empty lines next to every syntax block, the list exception (loose lists, ordered lists, indented continuation, nested lists, code blocks inside lists) and every adjacent-line case above. 34 new inputs added to the invariants corpus. The `<li>` / `<blockquote>` invariants now target injected empty-line `<br>` runs (consecutive, or at the end of a paragraph) instead of any `<br>`, since hard breaks inside them are now expected.
+Render-level suites for single empty lines next to every syntax block, the list exception (loose lists, ordered lists, indented continuation, nested lists, code blocks inside lists) every adjacent-line case above, and the HTML-block cases (iframe, lone img, one-line div / hr, multi-line blocks unchanged). 42 new inputs added to the invariants corpus. The `<li>` / `<blockquote>` invariants now target injected empty-line `<br>` runs (consecutive, or at the end of a paragraph) instead of any `<br>`, since hard breaks inside them are now expected.
 
 ---
 
