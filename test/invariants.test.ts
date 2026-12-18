@@ -163,7 +163,7 @@ const corpus: Record<string, string> = {
   'HTML：單行 div 後空兩行': '<div align="center">置中</div>\n\n\n後文',
   'HTML：多行 details': '<details>\n<summary>s</summary>\n內容\n</details>\n\n\n後文',
 
-  // 段落後接非 1 開頭的有序清單（1.2.0）
+  // 段落後接非 1 開頭的有序項目（照 CommonMark 當段落文字）
   '有序清單：段落後接 2.': '1. 一\n補充\n2. 二\n\n\n後文',
   '有序清單：段落後接 5)': '文字\n5) 五',
 

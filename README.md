@@ -106,7 +106,6 @@ break (no extra height) is inserted first:
 | table, then `P` (no pipe) | `P` becomes a table row | `P` is a paragraph |
 | `A\n---` | `A` becomes a heading (setext) | `A`, then a rule |
 | `A\n===`, `A\n-` | `A` becomes a heading (setext) | `A`, then the literal text |
-| `A\n2. b` | `2. b` stays paragraph text (only `1.` may interrupt a paragraph) | `A`, then a list starting at 2 |
 
 ### Leading Indentation
 

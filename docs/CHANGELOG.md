@@ -20,14 +20,6 @@
 
 **Fix:** The `<br>` run is put inside the item: one line at the item's text column, with no blank line around it, so it continues the item's paragraph (`- a\n\n\n  more` → `<li>a<br><br><br>more</li>`). The item whose text column the line reaches is used, so returning to an outer item works. A line indented less than the text column ends the list, as in CommonMark. A single empty line between items or before a nested item / code block is unchanged.
 
-#### `2. b` directly below a paragraph stayed paragraph text
-
-**Problem:** `1. 一\n補充\n2. 二` rendered `2. 二` as plain text glued to `補充`; the same for any paragraph followed by an ordered item not numbered 1.
-
-**Root cause:** CommonMark only lets an ordered list starting at 1 interrupt a paragraph.
-
-**Fix:** A bare paragraph break is inserted before such an item, so it starts a new list at its own number (`<ol start="2">`), as the editor shows.
-
 ### Tests
 
 Render-level tests in `test/render.test.ts`; 12 new inputs in the `test/invariants.test.ts` corpus; the `<li>` invariant now only flags a `<br>` that ends a paragraph / item (an absorbed run), since a run followed by text is intentional. Verified end to end in arthub-frontend with the real `renderMarkdown`.

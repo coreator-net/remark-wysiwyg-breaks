@@ -486,11 +486,7 @@ export function preprocessMarkdown(
       const leavesTable = inTable && !line.includes('|')
       const setext = prevWasParagraph && /^ {0,3}(=+|-+)[ \t]*$/.test(line)
       setextDash = setext && /^ {0,3}-[ \t]*$/.test(line)
-      // An ordered item that does not start at 1 cannot interrupt a paragraph
-      // (CommonMark), so `補充 / 2. 二` would leave `2. 二` as plain text.
-      const startsOrderedList =
-        prevWasParagraph && /^ {0,3}(?!0*1[.)])\d{1,9}[.)](?:[ \t]|$)/.test(line)
-      if (leavesHtml || leavesQuote || leavesList || leavesTable || setext || startsOrderedList) {
+      if (leavesHtml || leavesQuote || leavesList || leavesTable || setext) {
         result.push('')
         inContainer = false
         inTable = false
