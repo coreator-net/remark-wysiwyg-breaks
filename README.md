@@ -106,6 +106,21 @@ break (no extra height) is inserted first:
 | table, then `P` (no pipe) | `P` becomes a table row | `P` is a paragraph |
 | `A\n---` | `A` becomes a heading (setext) | `A`, then a rule |
 | `A\n===`, `A\n-` | `A` becomes a heading (setext) | `A`, then the literal text |
+| `A\n2. b` | `2. b` stays paragraph text (only `1.` may interrupt a paragraph) | `A`, then a list starting at 2 |
+
+### Leading Indentation
+
+The editor keeps the half-width spaces typed at the start of a line and never
+turns them into an indented code block. Markdown drops 1–3 of them and makes a
+code block of 4 or more. Outside a list the plugin therefore rewrites them:
+
+| Line | Handling |
+|---|---|
+| paragraph line with leading spaces / Tabs | the same width in U+00A0 (Tab stops every 4 columns), so the indentation shows |
+| list item, quote, heading, table row or HTML block indented 4+ columns | indentation removed, so it stays that syntax instead of becoming code |
+| indented line below a list item | untouched — it belongs to that item, and the parser aligns it with the item text |
+| inside a fenced code block, or full-width spaces (U+3000) | untouched |
+
 
 ### Empty Lines
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.2.0] - 2026-12-18
+
+### Behaviour Change
+
+#### Leading half-width spaces in a paragraph vanished or became a code block
+
+**Problem:** The editor (edios) shows the spaces typed at the start of a line as typed and never creates an indented code block. The preview dropped 1–3 leading spaces, turned a line with 4 or more (or a leading Tab) after an empty line into `<pre><code>`, and stripped them on a paragraph's following lines.
+
+**Root cause:** CommonMark: leading spaces of a paragraph line are not content, and 4+ columns at the start of a block open an indented code block.
+
+**Fix:** Outside a list, a paragraph line's leading spaces / Tabs become the same number of U+00A0 (Tabs expanded to 4-column stops), which the parser keeps and the browser does not collapse. A list item, quote, heading, table row or HTML block indented 4+ columns loses its indentation, so it stays that syntax as in the editor. Indented lines below a list item still belong to that item and are left to the parser; fenced code and full-width spaces are untouched.
+
+#### `2. b` directly below a paragraph stayed paragraph text
+
+**Problem:** `1. 一\n補充\n2. 二` rendered `2. 二` as plain text glued to `補充`; the same for any paragraph followed by an ordered item not numbered 1.
+
+**Root cause:** CommonMark only lets an ordered list starting at 1 interrupt a paragraph.
+
+**Fix:** A bare paragraph break is inserted before such an item, so it starts a new list at its own number (`<ol start="2">`), as the editor shows.
+
+### Tests
+
+Render-level tests in `test/render.test.ts`; 8 new inputs in the `test/invariants.test.ts` corpus. Verified end to end in arthub-frontend with the real `renderMarkdown`.
+
 ## [1.1.0] - 2026-12-08
 
 ### Behaviour Change
@@ -64,7 +88,7 @@ Checked against the 53 generated Nuxt Content files in artia (which call this wi
 - After any other type-6 line that closes all its tags on the same line (`<div …>…</div>`, `<hr>`, `<p>…</p>` …), a bare paragraph break is inserted before the next line, and the `<br>` run for following empty lines is emitted outside the block.
 - HTML blocks spanning several lines (`<div>` … `</div>`, `<details>` … `</details>`) are left untouched, as before.
 
-If a downstream sanitizer removes the iframe (islas-shared only keeps YouTube embeds), its line remains as an empty line, matching the editor.
+If a downstream sanitizer removes the iframe (islas-shared allows embeds from its oEmbed provider list and turns other iframes into links), its line remains as an empty line, matching the editor.
 
 **Note:** Existing content changes layout. Wherever a heading, blockquote, list, table, rule or code block sits one empty line away from its neighbour, the preview now shows one more line; multi-line blockquotes and list items now break where the source breaks. This is why the release is a minor version.
 

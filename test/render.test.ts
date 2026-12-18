@@ -236,6 +236,10 @@ describe('緊鄰的下一行在預覽中也獨立成行', () => {
     '段落後接 ===': ['A\n===', '<p>A</p>\n<p>===</p>'],
     '段落後接單獨的 -': ['A\n-', '<p>A</p>\n<p>-</p>'],
     '段落後接 --': ['A\n--', '<p>A</p>\n<p>--</p>'],
+    '段落後接 2. 開新清單': ['補充\n2. 二', '<p>補充</p>\n<ol start="2">\n<li>二</li>\n</ol>'],
+    '清單、補充行、2.': ['1. 一\n補充\n2. 二', '<ol>\n<li>一</li>\n</ol>\n<p>補充</p>\n<ol start="2">\n<li>二</li>\n</ol>'],
+    '段落後接 3)': ['A\n3) c', '<p>A</p>\n<ol start="3">\n<li>c</li>\n</ol>'],
+    '段落後接 1. 維持原樣': ['A\n1. a', '<p>A</p>\n<ol>\n<li>a</li>\n</ol>'],
   }
 
   for (const [name, [src, html]] of Object.entries(cases)) {
@@ -401,5 +405,72 @@ describe('frontmatter 只認嚴格的設定區塊', async () => {
         expect(await renderFm(src)).toBe(html)
       })
     }
+  })
+})
+
+/**
+ * 清單外段落開頭的半形空白照原樣保留（1.2.0）。
+ *
+ * 編輯器保留使用者打的開頭空白，也從不產生縮排程式碼區塊；CommonMark 卻會吃掉
+ * 1–3 個空白，4 個以上變成 <pre><code>。清單外的段落行改用等寬數量的 U+00A0
+ * （Tab 照 4 欄 Tab stop 展開），清單底下的縮排行仍歸那一項，交給解析器。
+ */
+describe('段落開頭的半形空白照原樣保留', () => {
+  const N = (n: number) => '\u00A0'.repeat(n)
+
+  it('1–3 個空白保留', async () => {
+    expect(await render('  縮兩格')).toBe(`<p>${N(2)}縮兩格</p>`)
+  })
+
+  it('4 個以上空白不變程式碼區塊', async () => {
+    const html = await render('前文\n\n    縮四格\n      縮六格')
+    expect(html).not.toContain('<pre>')
+    expect(html).toMatch(new RegExp(`\\n<p>${N(4)}縮四格<br>\\n${N(6)}縮六格</p>$`))
+  })
+
+  it('文件開頭的 Tab 展開成 4 欄', async () => {
+    expect(await render('\t縮排')).toBe(`<p>${N(4)}縮排</p>`)
+    expect(await render('  \t縮排')).toBe(`<p>${N(4)}縮排</p>`)
+  })
+
+  it('段落第二行的開頭空白也保留', async () => {
+    expect(await render('第一行\n   第二行')).toBe(`<p>第一行<br>\n${N(3)}第二行</p>`)
+  })
+
+  it('全形空白照舊', async () => {
+    expect(await render('　　全形')).toBe('<p>　　全形</p>')
+  })
+
+  it('清單底下的縮排行仍併入該項，不另外保留空白', async () => {
+    expect(await render('1. 一\n\t補充\n2. 二')).toBe('<ol>\n<li>一<br>\n補充</li>\n<li>二</li>\n</ol>')
+    expect(await render('- a\n   b')).toBe('<ul>\n<li>a<br>\nb</li>\n</ul>')
+  })
+
+  it('引用後的縮排行獨立成段並保留空白', async () => {
+    expect(await render('> q\n  P')).toBe(`<blockquote>\n<p>q</p>\n</blockquote>\n<p>${N(2)}P</p>`)
+  })
+
+  it('空兩行後的縮排行離開清單並保留空白', async () => {
+    expect(await render('- a\n\n\n  P')).toMatch(new RegExp(`<p>${N(2)}P</p>$`))
+  })
+
+  it('縮排 4 格以上的清單、引言、標題仍是該語法', async () => {
+    expect(await render('    - x')).toBe('<ul>\n<li>x</li>\n</ul>')
+    expect(await render('    1. x')).toBe('<ol>\n<li>x</li>\n</ol>')
+    expect(await render('    > x')).toBe('<blockquote>\n<p>x</p>\n</blockquote>')
+    expect(await render('    # x')).toBe('<h1>x</h1>')
+  })
+
+  it('清單內的巢狀縮排不受影響', async () => {
+    expect(await render('- a\n    - b')).toBe('<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n</ul>')
+  })
+
+  it('圍欄程式碼內的縮排不受影響', async () => {
+    expect(await render('```\n    x\n```')).toBe('<pre><code>    x\n</code></pre>')
+  })
+
+  it('縮排的 HTML 區塊不變成段落文字', async () => {
+    // 仍是原始 HTML 區塊（不包進 <p>），下一行照 1.1.0 規則獨立成段
+    expect(await render('  <div>置中</div>\n後文')).toMatch(/^ *<div>置中<\/div> *\n<p>後文<\/p>$/)
   })
 })

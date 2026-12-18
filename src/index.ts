@@ -145,6 +145,13 @@ function isTableDelimiterRow(line: string): boolean {
   return /^[\s|:-]+$/.test(trimmed) && trimmed.includes('|') && trimmed.includes('-')
 }
 
+/** Width of a leading space / Tab run, with Tab stops every 4 columns. */
+function indentColumns(lead: string): number {
+  let col = 0
+  for (const ch of lead) col = ch === '\t' ? col + 4 - (col % 4) : col + 1
+  return col
+}
+
 /** Tag names that start a CommonMark type-6 HTML block. */
 const HTML_BLOCK_START_RE = new RegExp(
   '^ {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\\s/>]|$)',
@@ -380,6 +387,26 @@ export function preprocessMarkdown(
     }
 
     const isCodePlaceholder = line.includes('<<<CODEBLOCK_')
+
+    // Leading half-width indentation outside a list (1.2.0). The editor keeps
+    // it as typed and never makes an indented code block; CommonMark drops it
+    // (1–3 spaces) or turns the line into code (4+). Indentation below a list
+    // item belongs to that item and is left to the parser.
+    const inListContext = inList && emptyLineCount < 2
+    let paragraphIndent = ''
+    if (!inHtmlBlock && !isCodePlaceholder && !inListContext && /^[ \t]/.test(line)) {
+      const lead = line.match(/^[ \t]+/)![0]
+      const rest = line.slice(lead.length)
+      if (isMdSyntaxLine(rest) || HTML_BLOCK_START_RE.test(rest) || isInlineHtmlBlockLine(rest)) {
+        // Syntax (list item, quote, heading, table, HTML block …) whatever the
+        // indentation, as in the editor: only 4+ columns would change that.
+        if (indentColumns(lead) >= 4) line = rest
+      } else {
+        paragraphIndent = ' '.repeat(indentColumns(lead))
+        line = rest
+      }
+    }
+
     const isCurrentSyntax = isMdSyntaxLine(line) || isCodePlaceholder
     const isIndented = /^[ \t]/.test(line)
     const isQuote = /^ {0,3}>/.test(line)
@@ -426,7 +453,11 @@ export function preprocessMarkdown(
       const leavesTable = inTable && !line.includes('|')
       const setext = prevWasParagraph && /^ {0,3}(=+|-+)[ \t]*$/.test(line)
       setextDash = setext && /^ {0,3}-[ \t]*$/.test(line)
-      if (leavesHtml || leavesQuote || leavesList || leavesTable || setext) {
+      // An ordered item that does not start at 1 cannot interrupt a paragraph
+      // (CommonMark), so `補充 / 2. 二` would leave `2. 二` as plain text.
+      const startsOrderedList =
+        prevWasParagraph && /^ {0,3}(?!0*1[.)])\d{1,9}[.)](?:[ \t]|$)/.test(line)
+      if (leavesHtml || leavesQuote || leavesList || leavesTable || setext || startsOrderedList) {
         result.push('')
         inContainer = false
         inTable = false
@@ -442,7 +473,7 @@ export function preprocessMarkdown(
       !isCurrentSyntax || ((isQuote || kind !== null) && !isCodePlaceholder)
     // A lone `-` that was a setext underline would, once the paragraph above is
     // closed, become an empty list item (a bare bullet). Escape it to plain text.
-    const out = setextDash ? line.replace('-', '\\-') : line
+    const out = paragraphIndent + (setextDash ? line.replace('-', '\\-') : line)
     result.push(hardBreak ? out + '  ' : out)
 
     // List membership: an item opens (or continues) the list; content lines
