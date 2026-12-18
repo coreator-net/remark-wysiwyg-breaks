@@ -100,9 +100,13 @@ Content here`
     expect(result).toBe('Some content  \n<br>\n\n## Heading')
   })
 
-  it('should NOT add <br> for single empty line inside a list', () => {
+  it('should NOT add <br> for single empty line between list items', () => {
     expect(preprocessMarkdown('- a\n\n- b')).toBe('- a  \n\n- b  ')
-    expect(preprocessMarkdown('- a\n\n  more')).toBe('- a  \n\n  more  ')
+  })
+
+  it('should put the <br> run inside the item before an indented continuation', () => {
+    expect(preprocessMarkdown('- a\n\n  more')).toBe('- a  \n  <br>\n  more  ')
+    expect(preprocessMarkdown('1. a\n\n\n   more')).toBe('1. a  \n   <br><br>\n   more  ')
   })
 
   it('should add <br> for single empty line between two content lines', () => {

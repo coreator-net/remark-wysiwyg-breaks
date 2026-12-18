@@ -192,8 +192,8 @@ describe('清單內的單一空行維持同一個清單', () => {
     expect(html).not.toContain('<br>')
   })
 
-  it('縮排延續的段落留在項目內', async () => {
-    expect(await render('- a\n\n  more')).toMatch(/<li>\n<p>a<\/p>\n<p>more<\/p>\n<\/li>/)
+  it('縮排延續的段落留在項目內，空行以 <br> 顯示在項目裡（1.2.0）', async () => {
+    expect(await render('- a\n\n  more')).toBe('<ul>\n<li>a<br>\n<br>\nmore</li>\n</ul>')
   })
 
   it('巢狀項目後回到上層項目', async () => {
@@ -450,8 +450,9 @@ describe('段落開頭的半形空白照原樣保留', () => {
     expect(await render('> q\n  P')).toBe(`<blockquote>\n<p>q</p>\n</blockquote>\n<p>${N(2)}P</p>`)
   })
 
-  it('空兩行後的縮排行離開清單並保留空白', async () => {
-    expect(await render('- a\n\n\n  P')).toMatch(new RegExp(`<p>${N(2)}P</p>$`))
+  it('空行後縮排不到項目文字欄位的行離開清單並保留空白', async () => {
+    expect(await render('- a\n\n\n P')).toMatch(new RegExp(`^<ul>\\n<li>a</li>\\n</ul>\\n<p><br><br></p>\\n<p>${N(1)}P</p>$`))
+    expect(await render('1. a\n\n  P')).toMatch(new RegExp(`^<ol>\\n<li>a</li>\\n</ol>\\n<br>\\n<p>${N(2)}P</p>$`))
   })
 
   it('縮排 4 格以上的清單、引言、標題仍是該語法', async () => {
@@ -472,5 +473,42 @@ describe('段落開頭的半形空白照原樣保留', () => {
   it('縮排的 HTML 區塊不變成段落文字', async () => {
     // 仍是原始 HTML 區塊（不包進 <p>），下一行照 1.1.0 規則獨立成段
     expect(await render('  <div>置中</div>\n後文')).toMatch(/^ *<div>置中<\/div> *\n<p>後文<\/p>$/)
+  })
+})
+
+/**
+ * 清單項目底下隔著空行的縮排行留在該項目，空行以 <br> 放進項目裡（1.2.0）。
+ *
+ * 編輯器把縮到項目文字欄位的行算在那一項，空行也照樣顯示。原本兩個以上空行會補
+ * 一段獨立的 <br> 而把清單切開，一個空行則不顯示。
+ */
+describe('清單項目內的空行', () => {
+  it('空兩行：留在同一項，顯示兩行空行', async () => {
+    expect(await render('- 一\n\n\n  補充')).toBe('<ul>\n<li>一<br>\n<br><br>\n補充</li>\n</ul>')
+  })
+
+  it('有序清單：後面的項目仍在同一個 <ol>', async () => {
+    expect(await render('1. 一\n\n\n   補充\n2. 二')).toBe(
+      '<ol>\n<li>一<br>\n<br><br>\n補充</li>\n<li>二</li>\n</ol>'
+    )
+  })
+
+  it('Tab 縮排也算在項目內', async () => {
+    expect(await render('- 一\n\n\n\t補充')).toBe('<ul>\n<li>一<br>\n<br><br>\n補充</li>\n</ul>')
+  })
+
+  it('巢狀項目後回到外層項目的文字欄位', async () => {
+    const html = await render('- a\n  - b\n\n\n  補充')
+    expect(html).toMatch(/<li>b<\/li>\n<\/ul>\n<p><br><br>\n補充<\/p>\n<\/li>\n<\/ul>$/)
+  })
+
+  it('縮到巢狀項目的文字欄位就留在巢狀項目', async () => {
+    expect(await render('- a\n  - b\n\n\n    補充')).toMatch(/<li>b<br>\n<br><br>\n補充<\/li>/)
+  })
+
+  it('空行後的同類項目、巢狀項目、程式碼區塊維持原行為', async () => {
+    expect(await render('- a\n\n- b')).not.toContain('<br>')
+    expect(await render('- a\n\n  - b')).not.toContain('<br>')
+    expect(await render('- a\n\n  ```\n  x\n  ```')).not.toContain('<br>')
   })
 })

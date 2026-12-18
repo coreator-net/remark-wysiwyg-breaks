@@ -132,13 +132,19 @@ lines, matching what the editor shows.
 | Previous line | Next line | Empty line count | Result |
 |---------------|-----------|------------------|--------|
 | any | any | 1+ | `<br>` per empty line |
-| list item | same-kind list item, or indented line | 1 | paragraph separator only (see below) |
-| list item | same-kind list item, or indented line | 2+ | `<br>` per empty line (the list is split) |
+| list item | line indented to the item's text column | 1+ | `<br>` per empty line, **inside** the item (see below) |
+| list item | same-kind or nested list item, or code block in the item | 1 | paragraph separator only (see below) |
+| list item | same-kind or nested list item | 2+ | `<br>` per empty line (the list is split) |
 
-**Exception — a single empty line inside a list.** In `- a\n\n- b` or
-`- a\n\n  more`, the empty line belongs to the list (a loose list / an indented
-continuation). Injecting `<br>` there would split the list in two, so the line
-is left to the parser and does not show in the preview. Items with a different
+**Empty lines inside a list item.** In `- a\n\n\n  more` the indented line
+belongs to the item, as in the editor. The empty lines become one `<br>` line at
+the item's text column with no blank line around it (`- a\n  <br><br>\n  more`),
+so the list stays whole and the empty lines still show. A line indented less
+than the item's text column (`1. a\n\n  P`: `P` needs 3 columns) ends the list.
+
+**Exception — a single empty line between items.** In `- a\n\n- b`, the empty
+line makes a loose list. Injecting `<br>` there would split the list in two, so
+the line is left to the parser and does not show in the preview. Items with a different
 marker (`-` then `*`, `1.` then `1)`) already start a new list, so they get the
 `<br>` as usual.
 

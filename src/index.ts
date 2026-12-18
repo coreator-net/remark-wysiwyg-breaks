@@ -152,6 +152,16 @@ function indentColumns(lead: string): number {
   return col
 }
 
+/**
+ * Column where a list item's text starts (CommonMark): marker indentation +
+ * marker width + 1–4 following spaces (more than 4 count as 1).
+ */
+function itemContentColumn(line: string): number {
+  const m = line.match(/^([ \t]*)([*\-+]|\d{1,9}[.)])([ \t]*)/)!
+  const gap = m[3].length
+  return indentColumns(m[1]) + m[2].length + (gap >= 1 && gap <= 4 ? gap : 1)
+}
+
 /** Tag names that start a CommonMark type-6 HTML block. */
 const HTML_BLOCK_START_RE = new RegExp(
   '^ {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\\s/>]|$)',
@@ -359,6 +369,9 @@ export function preprocessMarkdown(
   // keeps inside the list (loose list / indented continuation).
   let inList = false
   let listKind: string | null = null
+  // Text columns of the open list items, outermost first. A line below empty
+  // lines stays in the list only when indented to at least the first one.
+  let itemCols: number[] = []
   // Whether the previous non-empty line was a blockquote line.
   let inQuote = false
   // Whether the previous non-empty line was plain paragraph text (outside any
@@ -392,7 +405,11 @@ export function preprocessMarkdown(
     // it as typed and never makes an indented code block; CommonMark drops it
     // (1–3 spaces) or turns the line into code (4+). Indentation below a list
     // item belongs to that item and is left to the parser.
-    const inListContext = inList && emptyLineCount < 2
+    const leadCols = indentColumns(line.match(/^[ \t]*/)![0])
+    // Adjacent indented lines join the item above (lazy continuation); after
+    // empty lines the line must reach the item's text column.
+    const inListContext =
+      inList && (emptyLineCount === 0 || leadCols >= (itemCols[0] ?? Infinity))
     let paragraphIndent = ''
     if (!inHtmlBlock && !isCodePlaceholder && !inListContext && /^[ \t]/.test(line)) {
       const lead = line.match(/^[ \t]+/)![0]
@@ -418,12 +435,28 @@ export function preprocessMarkdown(
     const closedHtmlBlock = htmlBlockStart && isBalancedHtml(line)
 
     // Non-empty line: process accumulated empty lines first
-    if (emptyLineCount > 0) {
-      // A single empty line followed by an indented line or a same-kind item
-      // stays inside the list. Injecting <br> there would split the list, so
-      // that one case is left to the parser and the empty line is not shown.
+    // Empty lines followed by a line indented into a list item's text (1.2.0):
+    // the line belongs to that item, as in the editor. A <br> run on its own
+    // line would split the list, so put it inside the item instead — one line
+    // at the item's text column, with no blank line, continuing its paragraph.
+    const intoItem =
+      emptyLineCount > 0 && inList && kind === null && !isCodePlaceholder &&
+      leadCols >= (itemCols[0] ?? Infinity)
+    if (intoItem) {
+      const col = itemCols.filter(c => c <= leadCols).pop()!
+      // Back to an outer item: a blank line keeps the run out of the nested one.
+      if (col < itemCols[itemCols.length - 1]) result.push('')
+      itemCols = itemCols.filter(c => c <= col)
+      result.push(' '.repeat(col) + '<br>'.repeat(emptyLineCount))
+      emptyLineCount = 0
+    } else if (emptyLineCount > 0) {
+      // A single empty line followed by a same-kind item, a nested item or a
+      // code block inside the item stays inside the list. Injecting <br> there
+      // would split the list, so it is left to the parser (not shown).
       const continuesList =
-        inList && (isIndented || (kind !== null && kind === listKind))
+        inList &&
+        ((kind !== null && (isIndented || kind === listKind)) ||
+          (isCodePlaceholder && leadCols >= (itemCols[0] ?? Infinity)))
       // N empty lines → N <br>, whatever the neighbouring blocks are, so the
       // preview shows exactly the empty lines the editor shows.
       if (emptyLineCount >= 2 || !continuesList) {
@@ -481,10 +514,14 @@ export function preprocessMarkdown(
     // line (heading, quote, table, rule, code fence) closes it.
     if (kind !== null) {
       if (!inList || !isIndented) listKind = kind
+      if (!inList) itemCols = []
+      itemCols = itemCols.filter(c => c <= leadCols)
+      itemCols.push(itemContentColumn(line))
       inList = true
     } else if (isCurrentSyntax && !isIndented) {
       inList = false
     }
+    if (!inList) itemCols = []
 
     // Content lines keep an open container open (lazy continuation); a
     // non-container syntax line (heading, rule, code fence) closes it.

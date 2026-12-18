@@ -12,6 +12,14 @@
 
 **Fix:** Outside a list, a paragraph line's leading spaces / Tabs become the same number of U+00A0 (Tabs expanded to 4-column stops), which the parser keeps and the browser does not collapse. A list item, quote, heading, table row or HTML block indented 4+ columns loses its indentation, so it stays that syntax as in the editor. Indented lines below a list item still belong to that item and are left to the parser; fenced code and full-width spaces are untouched.
 
+#### Empty lines before an indented line in a list item split the list, or vanished
+
+**Problem:** In the editor, a line indented to a list item's text column belongs to that item however many empty lines precede it, and those empty lines show. The preview split the list with 2+ empty lines (the indented line became a separate paragraph, and a following `2.` started a new list), and hid a single empty line.
+
+**Root cause:** The `<br>` run was emitted as a block of its own, which closes the list; for one empty line it was left out to keep the list together.
+
+**Fix:** The `<br>` run is put inside the item: one line at the item's text column, with no blank line around it, so it continues the item's paragraph (`- a\n\n\n  more` → `<li>a<br><br><br>more</li>`). The item whose text column the line reaches is used, so returning to an outer item works. A line indented less than the text column ends the list, as in CommonMark. A single empty line between items or before a nested item / code block is unchanged.
+
 #### `2. b` directly below a paragraph stayed paragraph text
 
 **Problem:** `1. 一\n補充\n2. 二` rendered `2. 二` as plain text glued to `補充`; the same for any paragraph followed by an ordered item not numbered 1.
@@ -22,7 +30,7 @@
 
 ### Tests
 
-Render-level tests in `test/render.test.ts`; 8 new inputs in the `test/invariants.test.ts` corpus. Verified end to end in arthub-frontend with the real `renderMarkdown`.
+Render-level tests in `test/render.test.ts`; 12 new inputs in the `test/invariants.test.ts` corpus; the `<li>` invariant now only flags a `<br>` that ends a paragraph / item (an absorbed run), since a run followed by text is intentional. Verified end to end in arthub-frontend with the real `renderMarkdown`.
 
 ## [1.1.0] - 2026-12-08
 

@@ -175,6 +175,12 @@ const corpus: Record<string, string> = {
   '開頭空白：清單內 Tab': '1. 一\n\t補充\n2. 二',
   '開頭空白：四格清單': '    - x\n    - y\n\n\n後文',
 
+  // 清單項目內的空行（1.2.0）
+  '清單項內空行：空兩行縮排行': '- 一\n\n\n  補充\n- 二',
+  '清單項內空行：有序': '1. 一\n\n\n   補充\n2. 二\n\n\n後文',
+  '清單項內空行：回到外層': '- a\n  - b\n\n\n  補充',
+  '清單項內空行：縮排不足': '1. a\n\n\n  P',
+
   // 非 ASCII
   '中文內容': '第一行\n\n\n第二行',
   '全形空白開頭': '　　縮排\n\n\nAfter',
@@ -190,11 +196,12 @@ describe('結構不變量（全語料掃描）', () => {
     expect(html).not.toMatch(/<td[^>]*><\/td>/)
   })
 
-  // 引用與清單項內的行與行之間本來就有硬換行（a<br>\nb，1.1.0 起），那是預期的。
-  // 空行注入的 <br> 的特徵是「後面沒有文字」：連續的 <br>，或落在段尾的 <br>。
+  // 引用與清單項內的行與行之間本來就有硬換行（a<br>\nb，1.1.0 起），那是預期的；
+  // 項目內縮排行前的空行也刻意以 <br> 放在項目裡、後面接著文字（1.2.0）。
+  // 被吸進去的 <br> 的特徵是「後面沒有文字」：落在段尾或項目尾的 <br>。
   it.each(entries)('%s：空行的 <br> 不被吃進 <li>', async (_name, src) => {
     const html = await render(src)
-    expect(html).not.toMatch(/<li[^>]*>(?:(?!<\/li>)[\s\S])*?<br>\s*(?:<br>|<\/p>|<\/li>)/)
+    expect(html).not.toMatch(/<li[^>]*>(?:(?!<\/li>)[\s\S])*?<br>\s*(?:<\/p>|<\/li>)/)
   })
 
   it.each(entries)('%s：空行的 <br> 不被吃進 <blockquote>', async (_name, src) => {
