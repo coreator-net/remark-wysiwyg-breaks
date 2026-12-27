@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm'
 import remarkRehype from 'remark-rehype'
 import rehypeRaw from 'rehype-raw'
 import rehypeStringify from 'rehype-stringify'
-import { preprocessMarkdown } from '../src/index'
+import { preprocessMarkdown, remarkWysiwygBreaks } from '../src/index'
 
 /**
  * 渲染層測試。
@@ -19,13 +19,16 @@ import { preprocessMarkdown } from '../src/index'
  */
 const processor = unified()
   .use(remarkParse)
+  .use(remarkWysiwygBreaks)
   .use(remarkGfm)
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(rehypeRaw)
   .use(rehypeStringify, { allowDangerousHtml: true })
 
+const N = (n: number) => '\u00A0'.repeat(n)
+
 const render = async (src: string) =>
-  String(await processor.process(preprocessMarkdown(src)))
+  String(await processor.process(src))
 
 describe('表格後方的空行', () => {
   const table = '| a | b |\n|---|---|\n| 1 | 2 |\n\n\nAfter'
@@ -314,7 +317,7 @@ describe('HTML 區塊不吃掉下一行', () => {
   })
 
   it('沒關閉的 iframe 不改寫', async () => {
-    expect(preprocessMarkdown('<iframe src="x">')).toBe('<iframe src="x">  ')
+    expect(preprocessMarkdown('<iframe src="x">')).toBe('<iframe src="x">')
   })
 
   it('單獨一行的 img 後緊接的文字換行顯示', async () => {
@@ -332,10 +335,10 @@ describe('HTML 區塊不吃掉下一行', () => {
     expect(await render('<hr>\n後文')).toMatch(/<hr>\s*<p>後文<\/p>$/)
   })
 
-  it('跨多行的 HTML 區塊維持原樣', async () => {
-    expect(preprocessMarkdown('<div>\n<p>x</p>\n內容\n</div>')).toBe('<div><p>x</p>  \n內容  \n</div>  ')
-    expect(preprocessMarkdown('<details>\n<summary>s</summary>\n內容\n</details>')).toBe(
-      '<details><summary>s</summary>  \n內容  \n</details>  '
+  it('單獨一行的區塊標籤只是那一行，中間照常是 Markdown（2.0.0）', async () => {
+    expect(await render('<div>\n<p>x</p>\n內容\n</div>')).toBe('<div>\n<p>x</p>\n<p>內容</p>\n</div>')
+    expect(await render('<details>\n<summary>s</summary>\n**內容**\n</details>')).toBe(
+      '<details>\n<summary>s</summary>\n<p><strong>內容</strong></p>\n</details>'
     )
   })
 })
@@ -352,14 +355,16 @@ describe('HTML 區塊不吃掉下一行', () => {
  */
 describe('frontmatter 只認嚴格的設定區塊', async () => {
   const remarkFrontmatter = (await import('remark-frontmatter')).default
-  const withFm = unified()
+  const withFmOptions = (options = {}) => unified()
     .use(remarkParse)
+    .use(remarkWysiwygBreaks, options)
     .use(remarkGfm)
     .use(remarkFrontmatter, ['yaml', 'toml'])
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeRaw)
     .use(rehypeStringify, { allowDangerousHtml: true })
-  const renderFm = async (src: string) => String(await withFm.process(preprocessMarkdown(src)))
+  const withFm = withFmOptions()
+  const renderFm = async (src: string) => String(await withFm.process(src))
 
   describe('是 frontmatter：藏起來', () => {
     const cases: Record<string, string> = {
@@ -382,9 +387,7 @@ describe('frontmatter 只認嚴格的設定區塊', async () => {
     })
 
     it('preserveFrontmatter: false 時一律當內文', async () => {
-      const html = String(await withFm.process(
-        preprocessMarkdown('---\ntitle: x\n---\n正文', { preserveFrontmatter: false })
-      ))
+      const html = String(await withFmOptions({ preserveFrontmatter: false }).process('---\ntitle: x\n---\n正文'))
       expect(html).toContain('title: x')
     })
   })
@@ -416,7 +419,7 @@ describe('frontmatter 只認嚴格的設定區塊', async () => {
  * （Tab 照 4 欄 Tab stop 展開），清單底下的縮排行仍歸那一項，交給解析器。
  */
 describe('段落開頭的半形空白照原樣保留', () => {
-  const N = (n: number) => '\u00A0'.repeat(n)
+  // N：見檔案層級
 
   it('1–3 個空白保留', async () => {
     expect(await render('  縮兩格')).toBe(`<p>${N(2)}縮兩格</p>`)
@@ -428,8 +431,8 @@ describe('段落開頭的半形空白照原樣保留', () => {
     expect(html).toMatch(new RegExp(`\\n<p>${N(4)}縮四格<br>\\n${N(6)}縮六格</p>$`))
   })
 
-  it('文件開頭的 Tab 展開成 4 欄', async () => {
-    expect(await render('\t縮排')).toBe(`<p>${N(4)}縮排</p>`)
+  it('文件開頭是 Tab 時是程式碼（2.0.0）；空白後面才接 Tab 的展開成 4 欄', async () => {
+    expect(await render('\t縮排')).toBe('<pre><code>縮排\n</code></pre>')
     expect(await render('  \t縮排')).toBe(`<p>${N(4)}縮排</p>`)
   })
 
@@ -510,5 +513,101 @@ describe('清單項目內的空行', () => {
     expect(await render('- a\n\n- b')).not.toContain('<br>')
     expect(await render('- a\n\n  - b')).not.toContain('<br>')
     expect(await render('- a\n\n  ```\n  x\n  ```')).not.toContain('<br>')
+  })
+})
+
+/**
+ * 2.0.0：每個空行都佔一行高度，所以任何區塊都不能靠空行結束。
+ *
+ * - CommonMark 第 6、7 種 HTML 區塊（區塊標籤、單獨一行的標籤）一直延續到空行；這裡只到那一行，
+ *   下面的行照常是 Markdown，標籤照樣在 HTML 裡配對成巢狀。
+ * - 有自己結尾的區塊（圍欄、<pre>、註解…）裡面原封不動：由解析器找範圍，不再只認 ```。
+ * - 縮排程式碼只認 Tab。
+ */
+describe('單獨一行的 HTML 只到那一行（2.0.0）', () => {
+  it('div 包住的內容照常是 Markdown，換行照打的顯示；</div> 的下一行另起一段', async () => {
+    expect(await render('<div style="text-align: center">\n**置中**\n第二行\n- 項目\n</div>\n後文')).toBe(
+      '<div style="text-align: center">\n<p><strong>置中</strong><br>\n第二行</p>\n<ul>\n<li>項目</li>\n</ul>\n</div>\n<p>後文</p>'
+    )
+  })
+
+  it('清單項目裡的 div 不切斷清單', async () => {
+    expect(await render('- 項目\n  <div style="text-align: center">\n  **x**\n  </div>\n- 二')).toBe(
+      '<ul>\n<li>項目\n<div style="text-align: center">\n<strong>x</strong>\n</div>\n</li>\n<li>二</li>\n</ul>'
+    )
+  })
+
+  it('引用裡的 div', async () => {
+    expect(await render('> <div>\n> **x**\n> </div>')).toMatch(
+      /^<blockquote>\n<div>\s*\n<p><strong>x<\/strong><\/p>\n<\/div>\s*\n<\/blockquote>$/
+    )
+  })
+
+  it('巢狀的 div', async () => {
+    expect(await render('<div>\n<div style="text-align: right">\n**x**\n</div>\n</div>')).toBe(
+      '<div>\n<div style="text-align: right">\n<p><strong>x</strong></p>\n</div>\n</div>'
+    )
+  })
+
+  it('區塊標籤中間有空行：只有一個區塊，空行照常是 <br>', async () => {
+    expect(await render('<section>\na\n\nb\n</section>')).toBe('<section>\n<p>a<br>\n<br></p>\n<p>b</p>\n</section>')
+    expect(await render('<div>\n\n內容\n\n</div>')).toBe('<div>\n<br>\n<p>內容<br>\n<br></p>\n</div>')
+  })
+
+  it('沒有結尾的標籤：下面的行照常是 Markdown', async () => {
+    expect(await render('<span style="color: red">\n**x**\n下一行')).toBe(
+      '<span style="color: red">\n<p><strong>x</strong><br>\n下一行</p></span>'
+    )
+  })
+
+  it('文字下一行的單獨標籤不打斷段落（照 CommonMark）', async () => {
+    expect(await render('文字\n<span>\n接續')).toBe('<p>文字<br>\n<span><br>\n接續</span></p>')
+  })
+
+  it('清單項目裡一行寫完的 HTML 不讓清單變寬鬆', async () => {
+    expect(await render('- a\n  <p>x</p>\n  b')).toBe('<ul>\n<li>a\n<p>x</p>\nb</li>\n</ul>')
+  })
+})
+
+describe('有自己結尾的區塊裡面原封不動（2.0.0）', () => {
+  it('<pre> 中間有空行：還是同一個 <pre>，內容不變', async () => {
+    expect(await render('<pre>\na  b\n\nc\n</pre>\n後文')).toBe('<pre>a  b\n\nc\n</pre>\n<p>後文</p>')
+  })
+
+  it('註解裡不補 <br>', async () => {
+    expect(await render('<!--\na\n\nb\n-->\n後文')).toBe('<!--\na\n\nb\n-->\n<p>後文</p>')
+  })
+
+  it('~~~ 圍欄：內容不變（行尾不補空白，裡面的 <div> 不處理）', async () => {
+    expect(await render('~~~\n<div>\n**x**\n~~~\n後文')).toBe('<pre><code>&#x3C;div>\n**x**\n</code></pre>\n<p>後文</p>')
+  })
+
+  it('沒關閉的 ```：照 CommonMark 到文件結尾都是程式碼', async () => {
+    expect(await render('```\ncode\n\nmore')).toBe('<pre><code>code\n\nmore\n</code></pre>')
+  })
+
+  it('行內的 ``` 不是程式碼區塊，換行照常', async () => {
+    expect(await render('前 ```x``` 後\n下一行')).toBe('<p>前 <code>x</code> 後<br>\n下一行</p>')
+  })
+})
+
+describe('縮排程式碼只認 Tab（2.0.0）', () => {
+  it('Tab 開頭是程式碼；接下來縮 4 欄以上的行（空白或 Tab）與中間的空行都在裡面', async () => {
+    expect(await render('\tcode\n    more\n\n\tlast\n後文')).toBe(
+      '<pre><code>code\nmore\n\nlast\n</code></pre>\n<p>後文</p>'
+    )
+  })
+
+  it('標題、引用後面緊接的 Tab 行也是程式碼（各行獨立）', async () => {
+    expect(await render('# 標題\n\tcode')).toBe('<h1>標題</h1>\n<pre><code>code\n</code></pre>')
+    expect(await render('> 引言\n\tcode')).toBe('<blockquote>\n<p>引言</p>\n</blockquote>\n<pre><code>code\n</code></pre>')
+  })
+
+  it('文字下一行的 Tab 行是段落的接續（程式碼不打斷段落），Tab 展開成 4 欄', async () => {
+    expect(await render('文字\n\t接續')).toBe(`<p>文字<br>\n${N(4)}接續</p>`)
+  })
+
+  it('半形空白不管幾個都不是程式碼', async () => {
+    expect(await render('    不是程式碼')).toBe(`<p>${N(4)}不是程式碼</p>`)
   })
 })

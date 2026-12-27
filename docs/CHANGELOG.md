@@ -1,5 +1,64 @@
 # Changelog
 
+## [2.0.0] - 2026-12-27
+
+### Breaking
+
+#### Use the plugin, not `preprocessMarkdown` alone
+
+The block rules below live in the parser (a micromark extension), so the source
+rewrite alone no longer gives the full dialect. Add `.use(remarkWysiwygBreaks)`
+after `remark-parse` and pass the source as is (README, "Migrating from 1.x").
+The 1.x plugin rewrote `file.value` after parsing and had no effect; it now
+wraps the parser.
+
+### Behaviour Change
+
+Premise: every empty line shows (one line of height), so no block may need an
+empty line to end.
+
+#### HTML blocks of types 6 and 7 end at their own line
+
+**Problem:** In CommonMark, `<div …>` (or any block-level tag, or a lone tag
+such as `<span>`) starts an HTML block that runs to the next empty line: the
+content below is raw — no Markdown, line breaks collapsed, the line after
+`</div>` swallowed. The usual workaround, empty lines inside the `<div>`, shows
+those lines as `<br>` here. So no wrapper (for example to centre text) could
+hold Markdown.
+
+**Fix:** In the parser, such a block is only its own line; the lines below are
+Markdown and the tags nest in the HTML output, also inside list items and
+blockquotes. A block-level tag with empty lines between it and its end tag is
+no longer distributed to every paragraph; only inline tags are. The bare
+paragraph break inserted after a one-line HTML block is gone (the parser ends
+the block), which also stops a one-line HTML block in a list item from making
+the list loose.
+
+#### Indented code only with a Tab
+
+**Problem:** The editor (edios) makes a line starting with a Tab at the start
+of a block an indented code block; 1.2.0 expanded that Tab to U+00A0 instead.
+
+**Fix:** `codeIndented` is replaced by a construct that requires a leading Tab
+(continuation lines may use spaces). Leading spaces stay U+00A0 indentation; a
+Tab right below paragraph text continues the paragraph, as before.
+
+#### Raw blocks are found by the parser
+
+**Problem:** Only ```` ``` ```` … ```` ``` ```` was protected, by a regular
+expression: `~~~` fences got trailing spaces, `<pre>` with an empty line inside
+was split into two `<pre>` elements, comments got `<br>` inside, an unclosed
+fence was processed, and an inline ```` ```x``` ```` was taken for a block.
+
+**Fix:** Fenced code and HTML blocks of types 1–5 are located by parsing the
+source with the same extension, and kept as typed.
+
+### Tests
+
+Render-level tests in `test/render.test.ts`; 19 new inputs in the
+`test/invariants.test.ts` corpus; the test pipelines use the plugin.
+
+
 ## [1.2.0] - 2026-12-18
 
 ### Behaviour Change

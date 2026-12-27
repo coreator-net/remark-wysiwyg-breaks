@@ -4,9 +4,18 @@
  * A remark plugin that preserves line breaks and empty lines as users intended.
  * - Non-Markdown syntax lines: adds two trailing spaces (hard break)
  * - Consecutive empty lines: converts to <br> tags
+ * - Block rules in the parser (syntax.ts): HTML blocks of types 6 and 7 end at
+ *   their own line, indented code only with a Tab (2.0.0)
  */
 
-import type { Plugin } from 'unified'
+import type { Html, Nodes, Parents, Root } from 'mdast'
+import type { Plugin, Processor } from 'unified'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import type { Extension as MicromarkExtension } from 'micromark-util-types'
+import type { Extension as FromMarkdownExtension } from 'mdast-util-from-markdown'
+import { htmlLineKind, wysiwygSyntax } from './syntax'
+
+export { htmlLineKind, wysiwygSyntax }
 
 export interface RemarkWysiwygBreaksOptions {
   /**
@@ -162,12 +171,6 @@ function itemContentColumn(line: string): number {
   return indentColumns(m[1]) + m[2].length + (gap >= 1 && gap <= 4 ? gap : 1)
 }
 
-/** Tag names that start a CommonMark type-6 HTML block. */
-const HTML_BLOCK_START_RE = new RegExp(
-  '^ {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\\s/>]|$)',
-  'i'
-)
-
 const VOID_TAGS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
   'param', 'source', 'track', 'wbr',
@@ -225,14 +228,22 @@ function distributeInlineHtmlTags(lines: string[]): string[] {
   while (i < lines.length) {
     const trimmed = lines[i].trim()
     const openTagMatch = trimmed.match(/^<([a-zA-Z][a-zA-Z0-9-]*)(\s[^>]*)?>$/)
+    // Only inline tags (CommonMark type 7). A block-level tag line (type 6) is
+    // an HTML block of its own line already (see syntax.ts), and `<pre>` &co.
+    // are protected raw HTML. A line starting with a Tab or indented 4+
+    // columns may be indented code.
+    const lead = lines[i].match(/^[ \t]*/)![0]
+    const inlineTag =
+      openTagMatch !== null && htmlLineKind(trimmed) === 'tag' &&
+      !lead.startsWith('\t') && indentColumns(lead) < 4
 
-    if (!openTagMatch) {
+    if (!inlineTag) {
       result.push(lines[i])
       i++
       continue
     }
 
-    const tagName = openTagMatch[1]
+    const tagName = openTagMatch![1]
     const fullOpenTag = trimmed
     const closeTagRe = new RegExp(`</${tagName}>`, 'i')
 
@@ -345,12 +356,17 @@ export function preprocessMarkdown(
   // Normalize line endings to \n (handles \r\n and \r from pasted content)
   body = body.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
 
-  // Protect code blocks
+  // Protect raw blocks: fenced code and raw HTML (types 1–5), found by the
+  // parser itself (2.0.0) — ``` and ~~~ fences, fences inside lists and
+  // blockquotes, unclosed fences and `<pre>` … `</pre>` with empty lines.
+  // Their content is kept as typed: no hard breaks, no <br> for empty lines.
   const codeBlocks: string[] = []
-  body = body.replace(/```[\s\S]*?```/g, (match: string) => {
-    codeBlocks.push(match)
-    return `<<<CODEBLOCK_${codeBlocks.length - 1}>>>`
-  })
+  for (const { start, end } of rawBlocks(body).reverse()) {
+    codeBlocks.unshift(body.slice(start, end))
+    body = body.slice(0, start) + '\u0000' + body.slice(end)
+  }
+  let placeholder = 0
+  body = body.replace(/\u0000/g, () => `<<<CODEBLOCK_${placeholder++}>>>`)
 
   // Process each line
   // Pre-process: handle standalone HTML inline tag lines before main loop
@@ -377,17 +393,12 @@ export function preprocessMarkdown(
   // Whether the previous non-empty line was plain paragraph text (outside any
   // list, blockquote or table) — the only place a setext underline applies.
   let prevWasParagraph = false
-  // Whether we are inside an HTML block that spans several lines (left to the
-  // parser untouched), and whether the previous line was a one-line HTML block
-  // that closes all its tags (whose next line must not be swallowed).
-  let inHtmlBlock = false
-  let prevWasClosedHtmlBlock = false
+  // Whether we are inside indented code (it starts with a Tab, see syntax.ts):
+  // its lines and the empty lines between them are left untouched.
+  let inTabCode = false
 
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i]
-    if (!inHtmlBlock && isInlineHtmlBlockLine(line)) {
-      line = '<span></span>' + line.replace(/^ +/, '')
-    }
 
     // Empty line: accumulate count
     // Also treat lines containing only zero-width / invisible Unicode characters as empty
@@ -395,7 +406,6 @@ export function preprocessMarkdown(
     const stripped = line.replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, '')
     if (stripped.trim() === '') {
       emptyLineCount++
-      inHtmlBlock = false
       continue
     }
 
@@ -410,11 +420,53 @@ export function preprocessMarkdown(
     // empty lines the line must reach the item's text column.
     const inListContext =
       inList && (emptyLineCount === 0 || leadCols >= (itemCols[0] ?? Infinity))
+
+    // Indented code (2.0.0): outside a list, a line starting with a Tab at the
+    // start of a block — not right below paragraph text, which it cannot
+    // interrupt — and the lines indented 4+ columns that follow it. Below a
+    // blockquote or table the line starts a block of its own (no lazy
+    // continuation, see below), so it is code there too.
+    if (inTabCode) {
+      if (leadCols >= 4) {
+        for (let k = 0; k < emptyLineCount; k++) result.push('')
+        emptyLineCount = 0
+        result.push(line)
+        continue
+      }
+      inTabCode = false
+    }
+    if (
+      !inListContext && !isCodePlaceholder && line.startsWith('\t') &&
+      (result.length === 0 || emptyLineCount > 0 || !prevWasParagraph)
+    ) {
+      if (emptyLineCount > 0) {
+        if (inContainer) result.push('')
+        result.push('<br>'.repeat(emptyLineCount))
+        result.push('')
+        emptyLineCount = 0
+      } else if (result.length > 0 && (inQuote || inTable)) {
+        result.push('')
+      }
+      result.push(line)
+      inTabCode = true
+      inList = false
+      itemCols = []
+      inContainer = false
+      inTable = false
+      inQuote = false
+      prevWasParagraph = false
+      continue
+    }
+
+    if (isInlineHtmlBlockLine(line)) {
+      line = '<span></span>' + line.replace(/^ +/, '')
+    }
+
     let paragraphIndent = ''
-    if (!inHtmlBlock && !isCodePlaceholder && !inListContext && /^[ \t]/.test(line)) {
+    if (!isCodePlaceholder && !inListContext && /^[ \t]/.test(line)) {
       const lead = line.match(/^[ \t]+/)![0]
       const rest = line.slice(lead.length)
-      if (isMdSyntaxLine(rest) || HTML_BLOCK_START_RE.test(rest) || isInlineHtmlBlockLine(rest)) {
+      if (isMdSyntaxLine(rest) || htmlLineKind(rest) !== null || isInlineHtmlBlockLine(rest)) {
         // Syntax (list item, quote, heading, table, HTML block …) whatever the
         // indentation, as in the editor: only 4+ columns would change that.
         if (indentColumns(lead) >= 4) line = rest
@@ -424,15 +476,18 @@ export function preprocessMarkdown(
       }
     }
 
+    // Right below paragraph text, a lone inline tag (type 7) continues the
+    // paragraph: it cannot interrupt one (CommonMark).
+    const continuesParagraph: boolean = prevWasParagraph && emptyLineCount === 0 && result.length > 0
     const isCurrentSyntax = isMdSyntaxLine(line) || isCodePlaceholder
     const isIndented = /^[ \t]/.test(line)
     const isQuote = /^ {0,3}>/.test(line)
     const kind = listMarkerKind(line)
     let setextDash = false
-    // A type-6 HTML block line (`<div …>`, `<hr>`, `<details>` …) outside an
-    // open HTML block. Closed on the same line it is a one-line block.
-    const htmlBlockStart = !inHtmlBlock && HTML_BLOCK_START_RE.test(line)
-    const closedHtmlBlock = htmlBlockStart && isBalancedHtml(line)
+    // An HTML block line (`<div …>`, `</div>`, a lone `<span>` …): the block is
+    // only this line (2.0.0, see syntax.ts), so the next line is not swallowed.
+    const htmlKind = htmlLineKind(line.trimStart())
+    const htmlBlockStart: boolean = htmlKind === 'block' || (htmlKind === 'tag' && !continuesParagraph)
 
     // Non-empty line: process accumulated empty lines first
     // Empty lines followed by a line indented into a list item's text (1.2.0):
@@ -479,14 +534,12 @@ export function preprocessMarkdown(
       //   - a / P      lazy continuation into the list item
       //   table / P    an extra table row
       //   A / ---      setext heading (also `===` and a lone `-`)
-      //   <div>x</div> / P   raw text inside the HTML block
-      const leavesHtml = prevWasClosedHtmlBlock
       const leavesQuote = inQuote && !isQuote
       const leavesList = inList && !isIndented && kind === null
       const leavesTable = inTable && !line.includes('|')
       const setext = prevWasParagraph && /^ {0,3}(=+|-+)[ \t]*$/.test(line)
       setextDash = setext && /^ {0,3}-[ \t]*$/.test(line)
-      if (leavesHtml || leavesQuote || leavesList || leavesTable || setext) {
+      if (leavesQuote || leavesList || leavesTable || setext) {
         result.push('')
         inContainer = false
         inTable = false
@@ -499,7 +552,7 @@ export function preprocessMarkdown(
     // line, as it does in the editor; at the end of a block they are ignored.
     // Other syntax lines (heading, table row, rule, code fence) are kept as is.
     const hardBreak =
-      !isCurrentSyntax || ((isQuote || kind !== null) && !isCodePlaceholder)
+      (!isCurrentSyntax && !htmlBlockStart) || ((isQuote || kind !== null) && !isCodePlaceholder)
     // A lone `-` that was a setext underline would, once the paragraph above is
     // closed, become an empty list item (a bare bullet). Escape it to plain text.
     const out = paragraphIndent + (setextDash ? line.replace('-', '\\-') : line)
@@ -535,14 +588,8 @@ export function preprocessMarkdown(
       inContainer = false
     }
 
-    // A one-line HTML block also swallows a <br> run emitted right below it.
-    if (closedHtmlBlock) inContainer = true
-    if (htmlBlockStart && !closedHtmlBlock) inHtmlBlock = true
-    prevWasClosedHtmlBlock = closedHtmlBlock
-
     inQuote = isQuote
-    prevWasParagraph =
-      !isCurrentSyntax && !inList && !inQuote && !inTable && !htmlBlockStart && !inHtmlBlock
+    prevWasParagraph = !isCurrentSyntax && !inList && !inQuote && !inTable && !htmlBlockStart
   }
 
   // Handle trailing empty lines
@@ -567,38 +614,73 @@ export function preprocessMarkdown(
   return frontmatter + body
 }
 
+/** Flow-level containers: their `html` children are HTML blocks, not inline HTML. */
+const FLOW_PARENTS = new Set(['root', 'blockquote', 'listItem', 'footnoteDefinition'])
+
 /**
- * Remark plugin that preserves WYSIWYG line breaks
+ * Source ranges of the blocks whose content is raw: fenced code and HTML
+ * blocks of types 1–5 (one-line HTML blocks of types 6 and 7 are ordinary
+ * lines). Indented code is found while processing the lines, since whether a
+ * Tab line starts code depends on the line above as this package separates it.
+ */
+function rawBlocks(body: string): Array<{ start: number; end: number }> {
+  const ranges: Array<{ start: number; end: number }> = []
+  const visit = (node: Nodes, parent: Parents | null) => {
+    const { start, end } = node.position ?? {}
+    if (start?.offset !== undefined && end?.offset !== undefined) {
+      const source = body.slice(start.offset, end.offset)
+      const fenced = node.type === 'code' && /^(`{3,}|~{3,})/.test(source)
+      const rawHtml =
+        node.type === 'html' && parent !== null && FLOW_PARENTS.has(parent.type) &&
+        htmlLineKind((node as Html).value) === null
+      if (fenced || rawHtml) {
+        ranges.push({ start: start.offset, end: end.offset })
+        return
+      }
+    }
+    if ('children' in node) for (const child of node.children) visit(child as Nodes, node)
+  }
+  visit(fromMarkdown(body, { extensions: [wysiwygSyntax()] }) as Root, null)
+  return ranges
+}
+
+/**
+ * Remark plugin: the whole WYSIWYG dialect (2.0.0).
  *
- * This plugin works as a preprocessor, modifying the Markdown source
- * before it's parsed into an AST.
+ * Adds the block-structure rules to the parser ({@link wysiwygSyntax}: HTML
+ * blocks of types 6 and 7 end at their own line, indented code only with a
+ * Tab) and runs {@link preprocessMarkdown} on the source before parsing.
+ * Use it after remark-parse (it wraps that parser) or instead of it.
  *
  * @example
  * ```ts
- * import { unified } from 'unified'
- * import remarkParse from 'remark-parse'
- * import remarkWysiwygBreaks from '@coreator/remark-wysiwyg-breaks'
- * import remarkHtml from 'remark-html'
- *
- * const result = await unified()
- *   .use(remarkWysiwygBreaks)
+ * const html = unified()
  *   .use(remarkParse)
- *   .use(remarkHtml)
- *   .process(markdown)
+ *   .use(remarkWysiwygBreaks)
+ *   .use(remarkGfm)
+ *   .use(remarkRehype, { allowDangerousHtml: true })
+ *   .use(rehypeRaw)
+ *   .use(rehypeStringify)
+ *   .processSync(markdown)
  * ```
  */
-const remarkWysiwygBreaks: Plugin<[RemarkWysiwygBreaksOptions?]> = (
+const remarkWysiwygBreaks: Plugin<[RemarkWysiwygBreaksOptions?], string, Root> = function (
+  this: Processor,
   options = {}
-) => {
-  return (_tree, file) => {
-    // Get the original content and preprocess it
-    const content = String(file)
-    const processed = preprocessMarkdown(content, options)
+) {
+  const data = this.data() as Record<string, unknown> & { settings?: object }
+  const micromarkExtensions = (data.micromarkExtensions ??= []) as MicromarkExtension[]
+  micromarkExtensions.push(wysiwygSyntax())
 
-    // Update the file value
-    // Note: This modifies the source for subsequent plugins
-    file.value = processed
-  }
+  const parse = this.parser
+  this.parser = parse
+    ? (document, file) => parse(preprocessMarkdown(document, options), file)
+    : document =>
+        fromMarkdown(preprocessMarkdown(document, options), {
+          ...data.settings,
+          extensions: data.micromarkExtensions as MicromarkExtension[],
+          mdastExtensions: (data.fromMarkdownExtensions ?? []) as FromMarkdownExtension[],
+        } as Parameters<typeof fromMarkdown>[1]) as Root
 }
 
 export default remarkWysiwygBreaks

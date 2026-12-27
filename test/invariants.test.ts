@@ -7,7 +7,7 @@ import remarkDirective from 'remark-directive'
 import remarkRehype from 'remark-rehype'
 import rehypeRaw from 'rehype-raw'
 import rehypeStringify from 'rehype-stringify'
-import { preprocessMarkdown } from '../src/index'
+import { remarkWysiwygBreaks } from '../src/index'
 
 /**
  * 語料庫 × 不變量掃描。
@@ -24,6 +24,7 @@ import { preprocessMarkdown } from '../src/index'
  */
 const processor = unified()
   .use(remarkParse)
+  .use(remarkWysiwygBreaks)
   .use(remarkGfm)
   .use(remarkFrontmatter, ['yaml', 'toml'])
   .use(remarkDirective)
@@ -32,7 +33,7 @@ const processor = unified()
   .use(rehypeStringify, { allowDangerousHtml: true })
 
 const render = async (src: string) =>
-  String(await processor.process(preprocessMarkdown(src)))
+  String(await processor.process(src))
 
 /** 涵蓋區塊種類、巢狀、邊界與非 ASCII 的語料。 */
 const corpus: Record<string, string> = {
@@ -180,6 +181,31 @@ const corpus: Record<string, string> = {
   '清單項內空行：有序': '1. 一\n\n\n   補充\n2. 二\n\n\n後文',
   '清單項內空行：回到外層': '- a\n  - b\n\n\n  補充',
   '清單項內空行：縮排不足': '1. a\n\n\n  P',
+
+  // 單獨一行的 HTML 只到那一行（2.0.0）
+  'HTML 行：div 包住 Markdown': '<div style="text-align: center">\n**置中**\n第二行\n</div>\n後文\n\n\n再後',
+  'HTML 行：div 裡空兩行': '<div>\n一\n\n\n二\n</div>',
+  'HTML 行：清單項目裡的 div': '- 項目\n  <div>\n  **x**\n  </div>\n- 二\n\n\n後文',
+  'HTML 行：引用裡的 div': '> <div>\n> **x**\n> </div>\n\n\n後文',
+  'HTML 行：巢狀 div': '<div>\n<div style="text-align: right">\nx\n</div>\n</div>\n\n\n後文',
+  'HTML 行：section 中間空行': '<section>\na\n\n\nb\n</section>',
+  'HTML 行：沒有結尾的 span': '<span style="color: red">\n**x**\n\n\n下一段',
+  'HTML 行：文字下一行的標籤': '文字\n<span>\n接續\n\n\n後文',
+  'HTML 行：清單項目裡一行寫完': '- a\n  <p>x</p>\n  b\n\n\n後文',
+
+  // 內容原封不動的區塊（2.0.0）
+  '原樣：pre 中間空行': '<pre>\na\n\nb\n</pre>\n\n\n後文',
+  '原樣：註解中間空行': '<!--\na\n\nb\n-->\n後文',
+  '原樣：~~~ 圍欄': '~~~\n<div>\n**x**\n~~~\n\n\n後文',
+  '原樣：沒關閉的 ```': '前文\n\n```\ncode\n\nmore',
+  '原樣：行內的 ```': '前 ```x``` 後\n下一行\n\n\n後文',
+
+  // 縮排程式碼只認 Tab（2.0.0）
+  'Tab 程式碼：接續行與空行': '\tcode\n    more\n\n\tlast\n\n\n後文',
+  'Tab 程式碼：標題後': '# 標題\n\tcode\n\n\n後文',
+  'Tab 程式碼：引用後': '> 引言\n\tcode\n\n\n後文',
+  'Tab 程式碼：段落下一行是接續': '文字\n\t接續\n\n\n後文',
+  'Tab 程式碼：清單項目裡': '- 項目\n\n\t內文\n\n\n後文',
 
   // 非 ASCII
   '中文內容': '第一行\n\n\n第二行',

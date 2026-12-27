@@ -12,6 +12,13 @@ This plugin fixes that by:
 1. Adding two trailing spaces (hard break) to content lines
 2. Converting consecutive empty lines to `<br>` tags
 
+Since every empty line is visible, no block may need an empty line to end.
+So the plugin also changes two block rules in the parser (2.0.0):
+
+3. An HTML block started by a block-level tag (`<div>`, `</div>`, `<p>` …) or by
+   any other tag alone on its line ends at that line; the lines below stay Markdown
+4. Indented code starts only with a Tab; leading spaces are indentation of the text
+
 ## Installation
 
 ```bash
@@ -22,38 +29,49 @@ npm install @coreator/remark-wysiwyg-breaks
 
 ### With unified/remark
 
+Use the plugin **after `remark-parse`** (it wraps that parser), or instead of it.
+It adds the block rules to the parser and preprocesses the source before parsing,
+so pass the source as is:
+
 ```ts
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
+import remarkGfm from 'remark-gfm'
+import remarkRehype from 'remark-rehype'
+import rehypeRaw from 'rehype-raw'
+import rehypeStringify from 'rehype-stringify'
 import remarkWysiwygBreaks from '@coreator/remark-wysiwyg-breaks'
-import remarkHtml from 'remark-html'
 
-const markdown = `Line 1
-Line 2
-
-Line after one empty line
-
-
-Line after two empty lines`
-
-const result = await unified()
-  .use(remarkWysiwygBreaks)
+const html = unified()
   .use(remarkParse)
-  .use(remarkHtml)
-  .process(markdown)
-
-console.log(String(result))
+  .use(remarkWysiwygBreaks)
+  .use(remarkGfm)
+  .use(remarkRehype, { allowDangerousHtml: true })
+  .use(rehypeRaw)
+  .use(rehypeStringify)
+  .processSync(markdown)
 ```
 
-### Standalone preprocessing
+### Migrating from 1.x
 
-You can also use the preprocessing function directly:
+1.x was used by calling `preprocessMarkdown` on the source before the pipeline.
+That only does the line-break part: the block rules (3, 4 above) live in the
+parser and need the plugin.
 
-```ts
-import { preprocessMarkdown } from '@coreator/remark-wysiwyg-breaks'
-
-const processed = preprocessMarkdown(markdown)
+```diff
+ unified()
+   .use(remarkParse)
++  .use(remarkWysiwygBreaks)
+   .use(remarkGfm)
+   …
+-  .processSync(preprocessMarkdown(markdown))
++  .processSync(markdown)
 ```
+
+### Lower-level exports
+
+- `preprocessMarkdown(source, options)`: the source rewrite alone (line breaks, empty lines)
+- `wysiwygSyntax()`: the micromark extension alone (block rules)
 
 ## Options
 
@@ -115,10 +133,11 @@ code block of 4 or more. Outside a list the plugin therefore rewrites them:
 
 | Line | Handling |
 |---|---|
-| paragraph line with leading spaces / Tabs | the same width in U+00A0 (Tab stops every 4 columns), so the indentation shows |
+| line starting with a Tab at the start of a block | indented code (2.0.0), with the following lines indented 4+ columns and the empty lines between them; left untouched |
+| paragraph line with leading spaces (or a Tab right below paragraph text, which continues it) | the same width in U+00A0 (Tab stops every 4 columns), so the indentation shows |
 | list item, quote, heading, table row or HTML block indented 4+ columns | indentation removed, so it stays that syntax instead of becoming code |
 | indented line below a list item | untouched — it belongs to that item, and the parser aligns it with the item text |
-| inside a fenced code block, or full-width spaces (U+3000) | untouched |
+| inside a raw block (see below), or full-width spaces (U+3000) | untouched |
 
 
 ### Empty Lines
@@ -146,6 +165,14 @@ line makes a loose list. Injecting `<br>` there would split the list in two, so
 the line is left to the parser and does not show in the preview. Items with a different
 marker (`-` then `*`, `1.` then `1)`) already start a new list, so they get the
 `<br>` as usual.
+
+### Raw Blocks
+
+Fenced code (```` ``` ```` and `~~~`, also inside lists and blockquotes, also
+unclosed) and HTML blocks with an end marker of their own (`<pre>`, `<script>`,
+`<style>`, `<textarea>`, `<!-- -->`, `<?…?>`, `<!X…>`, CDATA) keep their content
+as typed: no hard breaks, no `<br>` for empty lines. Their ranges come from the
+parser (2.0.0); 1.x only recognised ```` ``` ```` pairs by text.
 
 ### Inline HTML Tags (`<i>`, `<em>`, `<b>`, etc.)
 
@@ -178,18 +205,42 @@ Renders as:
 
 Markdown syntax inside the block (bold, inline code, etc.) continues to work normally.
 
+Only inline tags are merged or distributed. A block-level tag line is an HTML
+block of its own line (below), and `<pre>` &co. are raw blocks.
+
 ### HTML Blocks (`<iframe>`, `<img>`, `<div>` …)
 
-A CommonMark HTML block runs until the next blank line, so the line directly
-below it is passed through as raw HTML (no Markdown, and after an `<iframe>` it
-even stays on the same visual line). The plugin prevents that:
+A CommonMark HTML block of type 6 (a block-level tag) or 7 (any other tag alone
+on its line) runs until the next empty line, so the lines below it are raw HTML:
+no Markdown, line breaks collapsed. Ending it would take an empty line, which
+shows here. So in the parser (2.0.0) such a block is **only its own line**:
+
+```markdown
+<div style="text-align: center">
+**centred and bold**
+- a list works too
+</div>
+```
+
+```html
+<div style="text-align: center">
+<p><strong>centred and bold</strong></p>
+<ul>
+<li>a list works too</li>
+</ul>
+</div>
+```
+
+The tags still nest in the HTML output (rehype-raw / the browser pair them),
+also inside list items and blockquotes. Content after the tag on the same line
+stays raw (`<p>**x**</p>` shows the asterisks), as in CommonMark. A lone tag
+right below paragraph text continues the paragraph (type 7 cannot interrupt one).
 
 | Source line | Handling |
 |---|---|
 | `<iframe …></iframe>` (closed on the line) | prefixed with `<span></span>`, so it is an inline element in a paragraph, like `<video>` |
 | a lone `<img …>` / `<input …>` / `<wbr>` | prefixed with `<span></span>`, same as above |
-| a block tag closed on the same line, e.g. `<div align="center">x</div>`, `<hr>` | a bare paragraph break is inserted before the next line |
-| an HTML block spanning several lines (`<div>` … `</div>`) | left untouched |
+| any other block-level tag line, or a lone tag | an HTML block of that line only |
 
 ## Changelog
 
