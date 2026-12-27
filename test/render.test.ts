@@ -332,11 +332,52 @@ describe('HTML 區塊不吃掉下一行', () => {
     expect(await render('<hr>\n後文')).toMatch(/<hr>\s*<p>後文<\/p>$/)
   })
 
-  it('跨多行的 HTML 區塊維持原樣', async () => {
-    expect(preprocessMarkdown('<div>\n<p>x</p>\n內容\n</div>')).toBe('<div><p>x</p>  \n內容  \n</div>  ')
+  it('跨多行的 HTML 區塊維持原樣（<div> 除外，見下一組）', async () => {
     expect(preprocessMarkdown('<details>\n<summary>s</summary>\n內容\n</details>')).toBe(
       '<details><summary>s</summary>  \n內容  \n</details>  '
     )
+  })
+})
+
+/**
+ * 單獨一行的 <div …> 與 </div> 包住的內容照常是 Markdown（1.3.0）。
+ *
+ * CommonMark 裡 <div …> 這一行開始的 HTML 區塊一路到空行，裡面是原始 HTML：
+ * Markdown 不顯示、換行收掉、</div> 下一行也被吃進去。GitHub 的寫法（div 裡空一行）
+ * 在這裡會多出 <br>。所以內容另外照一份文件處理，標籤各自成一個 HTML 區塊。
+ */
+describe('單獨一行的 <div> 包住 Markdown', () => {
+  it('裡面的 Markdown 照常顯示、每一行各自一行，</div> 下一行不被吃掉', async () => {
+    const html = await render('前一行\n<div style="text-align: center">\n**粗** 文字\n第二行\n</div>\n下一行')
+    expect(html).toBe(
+      '<p>前一行</p>\n<div style="text-align: center">\n<p><strong>粗</strong> 文字<br>\n第二行</p>\n</div>\n<p>下一行</p>'
+    )
+  })
+
+  it('圖片、清單、表格在裡面照常', async () => {
+    expect(await render('<div style="text-align: center">\n![a](x.png)\n</div>')).toMatch(
+      /<div style="text-align: center">\s*<p><img src="x.png" alt="a"><\/p>\s*<\/div>/
+    )
+    expect(await render('<div>\n- a\n- b\n</div>\nP')).toMatch(/<div>\s*<ul>[\s\S]*<\/ul>\s*<\/div>\s*<p>P<\/p>$/)
+    expect(await render('<div>\n| a | b |\n|---|---|\n| 1 | 2 |\n</div>')).toMatch(/<div>\s*<table>[\s\S]*<\/table>\s*<\/div>/)
+  })
+
+  it('空行照樣一行一個 <br>：裡面、外面都是', async () => {
+    expect(await render('<div>\na\n\nb\n</div>')).toBe('<div>\n<p>a<br>\n<br></p>\n<p>b</p>\n</div>')
+    expect(await render('前\n\n<div>\nx\n</div>\n\n後')).toBe(
+      '<p>前<br>\n<br></p>\n<div>\n<p>x</p>\n</div>\n<br>\n<p>後</p>'
+    )
+  })
+
+  it('巢狀的 div', async () => {
+    expect(await render('<div>\n<div style="text-align: right">\nx\n</div>\ny\n</div>')).toBe(
+      '<div>\n<div style="text-align: right">\n<p>x</p>\n</div>\n<p>y</p>\n</div>'
+    )
+  })
+
+  it('沒有關閉、一行就關閉的不受影響', async () => {
+    expect(preprocessMarkdown('<div>\nno close')).toBe('<div>  \nno close  ')
+    expect(await render('<div align="center">置中</div>\n**後文**')).toMatch(/<\/div>\s*<p><strong>後文<\/strong><\/p>$/)
   })
 })
 

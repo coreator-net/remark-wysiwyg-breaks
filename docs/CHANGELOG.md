@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.3.0] - 2026-12-27
+
+### Behaviour Change
+
+#### Content between standalone `<div …>` and `</div>` lines was raw HTML
+
+**Problem:** Wrapping lines in a div to align them (`<div style="text-align: center">` on its own line, the content, `</div>` on its own line) showed `**bold**`, `![image](…)` and other Markdown as literal text, collapsed the line breaks, and swallowed the line after `</div>`. The GitHub workaround — a blank line inside the div — showed those blank lines as `<br>`.
+
+**Root cause:** CommonMark: the `<div …>` line starts an HTML block that runs to the next blank line, and its content is raw HTML. The standalone opening tag was also merged onto the next line by the inline-tag handling.
+
+**Fix:** A line holding only `<div …>`, up to the matching line holding only `</div>` (nested divs paired by depth), is cut out and its content is processed on its own like a document. It is put back as the open tag, the processed content and the close tag separated by bare blank lines (paragraph breaks, no height), so the tags are HTML blocks of their own and the content stays Markdown, each line on its own line. Empty lines inside and around the div still become one `<br>` each. A `<div>` with no closing line, a div closed on the same line, and other multi-line HTML blocks (`<details>` …) are unchanged.
+
+### Tests
+
+Render-level tests in `test/render.test.ts`; 6 new inputs in the `test/invariants.test.ts` corpus.
+
 ## [1.2.0] - 2026-12-18
 
 ### Behaviour Change

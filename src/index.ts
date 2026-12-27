@@ -318,43 +318,62 @@ function distributeInlineHtmlTags(lines: string[]): string[] {
   return result
 }
 
+/** A line holding only an opening `<div …>` tag (block wrapper, 1.3.0). */
+const DIV_OPEN_RE = /^ {0,3}<div(?:\s[^<>]*)?>[ \t]*$/i
+/** A line holding only `</div>`. */
+const DIV_CLOSE_RE = /^ {0,3}<\/div>[ \t]*$/i
+
 /**
- * Preprocess Markdown content to preserve WYSIWYG line breaks
+ * Standalone `<div …>` / `</div>` lines wrapping Markdown content (1.3.0).
+ *
+ * In CommonMark the `<div …>` line starts an HTML block that runs to the next
+ * blank line, so the content below it is raw HTML: no Markdown, line breaks
+ * collapsed, and the line after `</div>` swallowed. The GitHub workaround —
+ * blank lines inside the div — would show those blank lines as `<br>` here.
+ *
+ * So each such block is cut out (innermost pairing by depth), replaced by a
+ * placeholder line, and its content is processed on its own like a document.
+ * The placeholder then expands to the open tag, the processed content and the
+ * close tag, separated by bare blank lines (paragraph breaks, no height): the
+ * tags are HTML blocks of their own and the content stays Markdown, each line
+ * on its own line, as in the editor.
  */
-export function preprocessMarkdown(
-  content: string,
-  options: RemarkWysiwygBreaksOptions = {}
-): string {
-  const { preserveFrontmatter = true } = options
-
-  // Extract frontmatter
-  let frontmatter = ''
-  let body = content
-
-  if (preserveFrontmatter) {
-    const frontmatterMatch = content.match(FRONTMATTER_RE)
-    if (frontmatterMatch && isStrictFrontmatter(frontmatterMatch[1], frontmatterMatch[2])) {
-      frontmatter = frontmatterMatch[0]
-      body = content.slice(frontmatter.length)
-      // Nothing after the frontmatter: there is no content to process, and an
-      // empty body would otherwise become a <br> glued to the closing fence.
-      if (body === '') return frontmatter
+function extractDivBlocks(lines: string[]): { lines: string[]; blocks: string[][] } {
+  const out: string[] = []
+  const blocks: string[][] = []
+  let i = 0
+  while (i < lines.length) {
+    if (!DIV_OPEN_RE.test(lines[i])) {
+      out.push(lines[i])
+      i++
+      continue
     }
+    let depth = 0
+    let close = -1
+    for (let j = i; j < lines.length; j++) {
+      if (DIV_OPEN_RE.test(lines[j])) depth++
+      else if (DIV_CLOSE_RE.test(lines[j]) && --depth === 0) {
+        close = j
+        break
+      }
+    }
+    if (close === -1) {
+      out.push(lines[i])
+      i++
+      continue
+    }
+    blocks.push(lines.slice(i, close + 1))
+    out.push(`<<<DIVBLOCK_${blocks.length - 1}>>>`)
+    i = close + 1
   }
+  return { lines: out, blocks }
+}
 
-  // Normalize line endings to \n (handles \r\n and \r from pasted content)
-  body = body.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
-
-  // Protect code blocks
-  const codeBlocks: string[] = []
-  body = body.replace(/```[\s\S]*?```/g, (match: string) => {
-    codeBlocks.push(match)
-    return `<<<CODEBLOCK_${codeBlocks.length - 1}>>>`
-  })
-
-  // Process each line
+/** Process the lines of a document (or of a div block's content). */
+function processLines(source: string[]): string[] {
+  const { lines: unwrapped, blocks } = extractDivBlocks(source)
   // Pre-process: handle standalone HTML inline tag lines before main loop
-  const lines = distributeInlineHtmlTags(body.split('\n'))
+  const lines = distributeInlineHtmlTags(unwrapped)
 
   const result: string[] = []
   let emptyLineCount = 0
@@ -399,7 +418,8 @@ export function preprocessMarkdown(
       continue
     }
 
-    const isCodePlaceholder = line.includes('<<<CODEBLOCK_')
+    // A div block placeholder behaves like a code block: a syntax line of its own
+    const isCodePlaceholder = line.includes('<<<CODEBLOCK_') || line.includes('<<<DIVBLOCK_')
 
     // Leading half-width indentation outside a list (1.2.0). The editor keeps
     // it as typed and never makes an indented code block; CommonMark drops it
@@ -552,7 +572,54 @@ export function preprocessMarkdown(
     result.push(brs)
   }
 
-  body = result.join('\n')
+  if (blocks.length === 0) return result
+  return result.flatMap(line => {
+    const match = /^<<<DIVBLOCK_(\d+)>>>$/.exec(line)
+    if (!match) return [line]
+    const block = blocks[parseInt(match[1])]
+    const open = block[0].trim()
+    const close = block[block.length - 1].trim()
+    return ['', open, '', ...processLines(block.slice(1, -1)), '', close, '']
+  })
+}
+
+/**
+ * Preprocess Markdown content to preserve WYSIWYG line breaks
+ */
+export function preprocessMarkdown(
+  content: string,
+  options: RemarkWysiwygBreaksOptions = {}
+): string {
+  const { preserveFrontmatter = true } = options
+
+  // Extract frontmatter
+  let frontmatter = ''
+  let body = content
+
+  if (preserveFrontmatter) {
+    const frontmatterMatch = content.match(FRONTMATTER_RE)
+    if (frontmatterMatch && isStrictFrontmatter(frontmatterMatch[1], frontmatterMatch[2])) {
+      frontmatter = frontmatterMatch[0]
+      body = content.slice(frontmatter.length)
+      // Nothing after the frontmatter: there is no content to process, and an
+      // empty body would otherwise become a <br> glued to the closing fence.
+      if (body === '') return frontmatter
+    }
+  }
+
+  // Normalize line endings to \n (handles \r\n and \r from pasted content)
+  body = body.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+
+  // Protect code blocks
+  const codeBlocks: string[] = []
+  body = body.replace(/```[\s\S]*?```/g, (match: string) => {
+    codeBlocks.push(match)
+    return `<<<CODEBLOCK_${codeBlocks.length - 1}>>>`
+  })
+
+  // Process each line (a standalone <div …> … </div> block is processed on
+  // its own, see processLines)
+  body = processLines(body.split('\n')).join('\n')
 
   // Restore code blocks
   body = body.replace(/<<<CODEBLOCK_(\d+)>>>/g, (_: string, index: string) => {

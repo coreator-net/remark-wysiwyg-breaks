@@ -189,7 +189,8 @@ even stays on the same visual line). The plugin prevents that:
 | `<iframe …></iframe>` (closed on the line) | prefixed with `<span></span>`, so it is an inline element in a paragraph, like `<video>` |
 | a lone `<img …>` / `<input …>` / `<wbr>` | prefixed with `<span></span>`, same as above |
 | a block tag closed on the same line, e.g. `<div align="center">x</div>`, `<hr>` | a bare paragraph break is inserted before the next line |
-| an HTML block spanning several lines (`<div>` … `</div>`) | left untouched |
+| `<div …>` and `</div>` each on a line of their own (1.3.0) | the content between them is processed as Markdown on its own (each line on its own line, empty lines as `<br>`); the tags become HTML blocks of their own, so `<div style="text-align: center">` centres Markdown, images included |
+| any other HTML block spanning several lines (`<details>` …) | left untouched |
 
 ## Changelog
 

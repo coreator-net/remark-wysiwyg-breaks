@@ -181,6 +181,14 @@ const corpus: Record<string, string> = {
   '清單項內空行：回到外層': '- a\n  - b\n\n\n  補充',
   '清單項內空行：縮排不足': '1. a\n\n\n  P',
 
+  // 單獨一行的 <div …> … </div> 包住 Markdown（1.3.0）
+  'div 區塊：置中': '前一行\n<div style="text-align: center">\n**粗** 文字\n第二行\n</div>\n下一行',
+  'div 區塊：裡面空行': '<div>\na\n\n\nb\n</div>\n\n\nAfter',
+  'div 區塊：巢狀': '<div>\n<div style="text-align: right">\nx\n</div>\ny\n</div>',
+  'div 區塊：清單在裡面': '<div>\n- a\n- b\n</div>\nP',
+  'div 區塊：表格在裡面': '<div>\n| a | b |\n|---|---|\n| 1 | 2 |\n</div>\nAfter',
+  'div 區塊：引用之後': '> q\n<div>\nx\n</div>',
+
   // 非 ASCII
   '中文內容': '第一行\n\n\n第二行',
   '全形空白開頭': '　　縮排\n\n\nAfter',
