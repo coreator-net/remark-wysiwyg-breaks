@@ -38,7 +38,11 @@ const TAB_SIZE = 4
 const isLineEnding = (code: Code) => code !== null && code < TAB
 const isEnd = (code: Code) => code === null || isLineEnding(code)
 
-/** Type 1: raw text elements, closed by their end tag. */
+/**
+ * Type 1: raw text elements, closed by their end tag. A lone end tag of one
+ * (`</pre>`) is a one-line block like any lone tag below (CommonMark would not
+ * make it an HTML block; micromark makes it one that runs to the empty line).
+ */
 const RAW_TEXT_TAG = /^<(?:pre|script|style|textarea)(?:[\s>]|$)/i
 
 /** Type 6: block-level tag names (CommonMark spec, 0.31). */

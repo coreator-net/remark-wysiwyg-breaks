@@ -574,6 +574,10 @@ describe('有自己結尾的區塊裡面原封不動（2.0.0）', () => {
     expect(await render('<pre>\na  b\n\nc\n</pre>\n後文')).toBe('<pre>a  b\n\nc\n</pre>\n<p>後文</p>')
   })
 
+  it('單獨的 </pre> 也只到那一行，下一行照常', async () => {
+    expect(await render('</pre>\n**x**')).toBe('\n<p><strong>x</strong></p>')
+  })
+
   it('註解裡不補 <br>', async () => {
     expect(await render('<!--\na\n\nb\n-->\n後文')).toBe('<!--\na\n\nb\n-->\n<p>後文</p>')
   })
