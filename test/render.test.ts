@@ -615,3 +615,35 @@ describe('縮排程式碼只認 Tab（2.0.0）', () => {
     expect(await render('    不是程式碼')).toBe(`<p>${N(4)}不是程式碼</p>`)
   })
 })
+
+/**
+ * 只掛區塊規則的選項（2.1.0）。Nuxt Content／mdc 在交給 remark 前就拆掉 front matter，
+ * 換行前處理得在那之前對整份檔案做，外掛只負責區塊規則。
+ */
+describe('preprocess: false 只掛區塊規則', () => {
+  const blockRulesOnly = unified()
+    .use(remarkParse)
+    .use(remarkWysiwygBreaks, { preprocess: false })
+    .use(remarkGfm)
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(rehypeRaw)
+    .use(rehypeStringify, { allowDangerousHtml: true })
+  const renderRules = async (src: string) => String(await blockRulesOnly.process(src))
+
+  it('不做換行前處理', async () => {
+    expect(await renderRules('a\nb')).toBe('<p>a\nb</p>')
+    expect(await renderRules('a\n\n\nb')).toBe('<p>a</p>\n<p>b</p>')
+  })
+
+  it('區塊規則照樣生效', async () => {
+    expect(await renderRules('    x')).toBe('<p>x</p>')
+    expect(await renderRules('\tx')).toBe('<pre><code>x\n</code></pre>')
+    expect(await renderRules('<div>a</div>\n**b**')).toBe('<div>a</div>\n<p><strong>b</strong></p>')
+  })
+
+  it('呼叫端先前處理，結果跟整支外掛一樣', async () => {
+    for (const src of ['第一行\n第二行\n\n\n第三行', '- 一\n\n\n  補充', '  縮排\n<iframe src="x"></iframe>\n後文']) {
+      expect(await renderRules(preprocessMarkdown(src))).toBe(await render(src))
+    }
+  })
+})

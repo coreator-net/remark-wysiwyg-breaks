@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.1.0] - 2026-12-27
+
+### Features
+
+#### `preprocess: false`: add only the block rules
+
+`.use(remarkWysiwygBreaks, { preprocess: false })` adds the block rules to the parser
+and leaves the parser alone; the caller runs `preprocessMarkdown` on the source.
+For hosts whose remark sees a body without its frontmatter — Nuxt Content /
+`@nuxtjs/mdc` strips it first, so the line-break pass has to run on the whole
+file earlier (`content:file:beforeParse`) to keep protecting user text that only
+looks like frontmatter. Replaces the hand-written "push `wysiwygSyntax()`" plugin
+artia needed with 2.0.0; the output is identical (checked through mdc's
+`parseMarkdown`).
+
+### Bug Fixes
+
+#### `micromark-factory-space` range too wide
+
+`syntax.ts` uses `factorySpaceMinMax`, added in `micromark-factory-space` 2.1.0, but
+the dependency was declared `^2.0.0`. An install that deduped to an existing 2.0.x
+failed at import (`does not provide an export named 'factorySpaceMinMax'`). Now
+`^2.1.0`. The consumers' lockfiles already resolved 2.1.0.
+
+### Tests
+
+Render tests for the option; the whole invariants corpus is also rendered through
+`preprocess: false` + caller-side `preprocessMarkdown` and must equal the full plugin.
+
 ## [2.0.0] - 2026-12-27
 
 ### Breaking

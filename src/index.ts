@@ -28,6 +28,16 @@ export interface RemarkWysiwygBreaksOptions {
    * @default true
    */
   preserveFrontmatter?: boolean
+  /**
+   * Plugin only: whether the plugin runs {@link preprocessMarkdown} on the
+   * source before parsing. Set to `false` to add only the block rules
+   * ({@link wysiwygSyntax}) — for hosts that hand remark a body the host has
+   * already preprocessed, e.g. Nuxt Content / `@nuxtjs/mdc`, which strips the
+   * frontmatter before remark sees the file, so the line-break pass must run on
+   * the whole file earlier (`content:file:beforeParse`).
+   * @default true
+   */
+  preprocess?: boolean
 }
 
 /** A leading `---` (YAML) or `+++` (TOML) block, closed by the same fence. */
@@ -651,6 +661,8 @@ function rawBlocks(body: string): Array<{ start: number; end: number }> {
  * blocks of types 6 and 7 end at their own line, indented code only with a
  * Tab) and runs {@link preprocessMarkdown} on the source before parsing.
  * Use it after remark-parse (it wraps that parser) or instead of it.
+ * With `{ preprocess: false }` it adds only the block rules and leaves the
+ * parser alone; call {@link preprocessMarkdown} on the source yourself.
  *
  * @example
  * ```ts
@@ -671,6 +683,7 @@ const remarkWysiwygBreaks: Plugin<[RemarkWysiwygBreaksOptions?], string, Root> =
   const data = this.data() as Record<string, unknown> & { settings?: object }
   const micromarkExtensions = (data.micromarkExtensions ??= []) as MicromarkExtension[]
   micromarkExtensions.push(wysiwygSyntax())
+  if (options.preprocess === false) return
 
   const parse = this.parser
   this.parser = parse

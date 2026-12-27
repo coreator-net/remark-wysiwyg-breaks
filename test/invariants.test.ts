@@ -7,7 +7,7 @@ import remarkDirective from 'remark-directive'
 import remarkRehype from 'remark-rehype'
 import rehypeRaw from 'rehype-raw'
 import rehypeStringify from 'rehype-stringify'
-import { remarkWysiwygBreaks } from '../src/index'
+import { preprocessMarkdown, remarkWysiwygBreaks } from '../src/index'
 
 /**
  * 語料庫 × 不變量掃描。
@@ -34,6 +34,17 @@ const processor = unified()
 
 const render = async (src: string) =>
   String(await processor.process(src))
+
+/** 只掛區塊規則（preprocess: false），前處理由呼叫端先做：artia（Nuxt Content／mdc）的接法。 */
+const blockRulesOnly = unified()
+  .use(remarkParse)
+  .use(remarkWysiwygBreaks, { preprocess: false })
+  .use(remarkGfm)
+  .use(remarkFrontmatter, ['yaml', 'toml'])
+  .use(remarkDirective)
+  .use(remarkRehype, { allowDangerousHtml: true })
+  .use(rehypeRaw)
+  .use(rehypeStringify, { allowDangerousHtml: true })
 
 /** 涵蓋區塊種類、巢狀、邊界與非 ASCII 的語料。 */
 const corpus: Record<string, string> = {
@@ -267,5 +278,12 @@ describe('結構不變量（全語料掃描）', () => {
       expect(runs, `來源有 ${gap} 個連續空行，輸出的 <br> 連續段為 ${JSON.stringify(runs)}`)
         .toContain(gap)
     }
+  })
+})
+
+describe('preprocess: false ＋ 呼叫端前處理 ＝ 整支外掛（全語料）', () => {
+  it.each(entries)('%s', async (_name, src) => {
+    const split = String(await blockRulesOnly.process(preprocessMarkdown(src)))
+    expect(split).toBe(await render(src))
   })
 })

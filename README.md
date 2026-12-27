@@ -78,6 +78,23 @@ parser and need the plugin.
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `preserveFrontmatter` | `boolean` | `true` | Whether to preserve YAML / TOML frontmatter without processing (strict detection, see below) |
+| `preprocess` | `boolean` | `true` | Plugin only. `false` adds only the block rules to the parser; run `preprocessMarkdown` on the source yourself (see below) |
+
+### Block rules only (`preprocess: false`)
+
+Some hosts parse a body that is no longer the whole file. Nuxt Content /
+`@nuxtjs/mdc` strips the frontmatter before remark runs, so the plugin's
+preprocessing would not see it and could not protect user text that merely looks
+like frontmatter. Run the line-break pass on the whole file first and let the
+plugin add only the block rules:
+
+```ts
+// before parsing, on the whole file (e.g. Nuxt Content `content:file:beforeParse`)
+file.body = preprocessMarkdown(file.body, { preserveFrontmatter: true })
+
+// remark plugins
+unified().use(remarkParse).use(remarkWysiwygBreaks, { preprocess: false })
+```
 
 ### Frontmatter detection
 
